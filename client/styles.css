@@ -1,0 +1,1170 @@
+/*
+ * 随手传（Suishouchuan）样式表
+ * Modified by 网工2402第五组 on 2026-11-30
+ * Based on Snapdrop (commit f88d46e, GPL-3.0 License)
+ * Changes: 新增房间码栏、路径徽章、传输状态条、二维码与窄屏适配样式
+ */
+
+/* Constants */
+
+:root {
+    --icon-size: 24px;
+    --primary-color: #4285f4;
+    --peer-width: 120px;
+    --text-color: #333;
+    --bg-color: #fafafa;
+    --bg-color-secondary: #f1f3f4;
+}
+
+/* Layout */
+
+html {
+    height: 100%;
+}
+
+html,
+body {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    overflow-x: hidden;
+}
+
+body {
+    flex-grow: 1;
+    align-items: center;
+    justify-content: center;
+    overflow-y: hidden;
+}
+
+.row-reverse {
+    display: flex;
+    flex-direction: row-reverse;
+}
+
+.row {
+    display: flex;
+    flex-direction: row;
+}
+
+.column {
+    display: flex;
+    flex-direction: column;
+}
+
+.center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.grow {
+    flex-grow: 1;
+}
+
+.full {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+}
+
+header {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 56px;
+    align-items: center;
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+
+/* Typography */
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, Roboto, "Segoe UI", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+h1 {
+    font-size: 34px;
+    font-weight: 400;
+    letter-spacing: -.01em;
+    line-height: 40px;
+    margin: 8px 0 0;
+}
+
+h2 {
+    font-size: 24px;
+    font-weight: 400;
+    letter-spacing: -.012em;
+    line-height: 32px;
+}
+
+h3 {
+    font-size: 20px;
+    font-weight: 500;
+    margin: 16px 0;
+}
+
+.font-subheading {
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 24px;
+    word-break: break-all;
+}
+
+.font-body1,
+body {
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 20px;
+}
+
+.font-body2 {
+    font-size: 12px;
+    line-height: 18px;
+}
+
+a {
+    text-decoration: none;
+    color: currentColor;
+    cursor: pointer;
+}
+
+
+
+/* Icons */
+
+.icon {
+    width: var(--icon-size);
+    height: var(--icon-size);
+    fill: currentColor;
+}
+
+
+
+/* Shadows */
+
+[shadow="1"] {
+    box-shadow: 0 3px 4px 0 rgba(0, 0, 0, 0.14),
+        0 1px 8px 0 rgba(0, 0, 0, 0.12),
+        0 3px 3px -2px rgba(0, 0, 0, 0.4);
+}
+
+[shadow="2"] {
+    box-shadow: 0 4px 5px 0 rgba(0, 0, 0, 0.14),
+        0 1px 10px 0 rgba(0, 0, 0, 0.12),
+        0 2px 4px -1px rgba(0, 0, 0, 0.4);
+}
+
+
+
+
+/* Animations */
+
+@keyframes fade-in {
+    0% {
+        opacity: 0;
+    }
+}
+
+/* Main Header */
+
+body>header a {
+    margin-left: 8px;
+}
+
+/* Peers List */
+
+x-peers {
+    width: 100%;
+    overflow: hidden;
+    flex-flow: row wrap;
+    z-index: 2;
+}
+
+/* Empty Peers List */
+
+x-no-peers {
+    padding: 8px;
+    text-align: center;
+    /* prevent flickering on load */
+    animation: fade-in 300ms;
+    animation-delay: 500ms;
+    animation-fill-mode: backwards;
+}
+
+x-no-peers h2,
+x-no-peers a {
+    color: var(--primary-color);
+}
+
+x-peers:not(:empty)+x-no-peers {
+    display: none;
+}
+
+
+
+/* Peer */
+
+x-peer {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+x-peer label {
+    width: var(--peer-width);
+    padding: 8px;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+    position: relative;
+}
+
+x-peer .name {
+    width: var(--peer-width);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+}
+
+input[type="file"] {
+    visibility: hidden;
+    position: absolute;
+}
+
+x-peer x-icon {
+    --icon-size: 40px;
+    width: var(--icon-size);
+    padding: 12px;
+    border-radius: 50%;
+    background: var(--primary-color);
+    color: white;
+    display: flex;
+    margin-bottom: 8px;
+    transition: transform 150ms;
+    will-change: transform;
+}
+
+x-peer:not([transfer]):hover x-icon,
+x-peer:not([transfer]):focus x-icon {
+    transform: scale(1.05);
+}
+
+x-peer[transfer] x-icon {
+    box-shadow: none;
+    opacity: 0.8;
+    transform: scale(1);
+}
+
+.status,
+.device-name {
+    height: 18px;
+    width: var(--peer-width);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.7;
+}
+
+x-peer[transfer] .status:before {
+    content: '传输中… ';
+}
+
+x-peer:not([transfer]) .status,
+x-peer[transfer] .device-name {
+    display: none;
+}
+
+x-peer x-icon {
+    animation: pop 600ms ease-out 1;
+}
+
+@keyframes pop {
+    0% {
+        transform: scale(0.7);
+    }
+
+    40% {
+        transform: scale(1.2);
+    }
+}
+
+x-peer[drop] x-icon {
+    transform: scale(1.1);
+}
+
+
+
+/* Footer */
+
+footer {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    align-items: center;
+    padding: 0 0 16px 0;
+    text-align: center;
+}
+
+footer .logo {
+    --icon-size: 80px;
+    margin-bottom: 8px;
+    color: var(--primary-color);
+}
+
+footer .font-body2 {
+    color: var(--primary-color);
+}
+
+@media (min-height: 800px) {
+    footer {
+        margin-bottom: 16px;
+    }
+}
+
+
+/* Dialog */
+
+x-dialog x-background {
+    background: rgba(0, 0, 0, 0.61);
+    z-index: 10;
+    transition: opacity 300ms;
+    will-change: opacity;
+    padding: 16px;
+}
+
+x-dialog x-paper {
+    z-index: 3;
+    background: white;
+    border-radius: 8px;
+    padding: 16px 24px;
+    width: 100%;
+    max-width: 400px;
+    box-sizing: border-box;
+    transition: transform 300ms;
+    will-change: transform;
+}
+
+x-dialog:not([show]) {
+    pointer-events: none;
+}
+
+x-dialog:not([show]) x-paper {
+    transform: scale(0.1);
+}
+
+x-dialog:not([show]) x-background {
+    opacity: 0;
+}
+
+x-dialog .row-reverse>.button {
+    margin-top: 16px;
+    margin-left: 8px;
+}
+
+x-dialog a {
+    color: var(--primary-color);
+}
+
+/* Receive Dialog */
+#receiveDialog .row {
+    margin-top: 24px;
+    margin-bottom: 8px;
+}
+
+/* Receive Text Dialog */
+
+#receiveTextDialog #text {
+    width: 100%;
+    word-break: break-all;
+    max-height: 300px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-user-select: all;
+    -moz-user-select: all;
+    user-select: all;
+    white-space: pre-wrap;
+}
+
+#receiveTextDialog #text a {
+    cursor: pointer;
+}
+
+#receiveTextDialog #text a:hover {
+    text-decoration: underline;
+}
+
+#receiveTextDialog h3 {
+    /* Select the received text when double-clicking the dialog */
+    user-select: none;
+    pointer-events: none;
+}
+
+/* Button */
+
+.button {
+    padding: 0 16px;
+    box-sizing: border-box;
+    min-height: 36px;
+    min-width: 100px;
+    font-size: 14px;
+    line-height: 24px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    background: inherit;
+    color: var(--primary-color);
+}
+
+.button,
+.icon-button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+    touch-action: manipulation;
+    border: none;
+    outline: none;
+}
+
+.button:before,
+.icon-button:before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity 300ms;
+}
+
+.button:hover:before,
+.icon-button:hover:before {
+    opacity: 0.1;
+}
+
+.button:before {
+    border-radius: 8px;
+}
+
+.button:focus:before,
+.icon-button:focus:before {
+    opacity: 0.2;
+}
+
+
+
+button::-moz-focus-inner {
+    border: 0;
+}
+
+
+/* Icon Button */
+
+.icon-button {
+    width: 40px;
+    height: 40px;
+}
+
+.icon-button:before {
+    border-radius: 50%;
+}
+
+
+
+/* Text Input */
+
+.textarea {
+    box-sizing: border-box;
+    border: none;
+    outline: none;
+    padding: 16px 24px;
+    border-radius: 16px;
+    margin: 8px 0;
+    font-size: 14px;
+    font-family: inherit;
+    background: #f1f3f4;
+    display: block;
+    overflow: auto;
+    resize: none;
+    min-height: 40px;
+    line-height: 16px;
+    max-height: 300px;
+}
+
+
+/* Info Animation */
+
+#about {
+    color: white;
+    z-index: 11;
+    overflow: hidden;
+    pointer-events: none;
+    text-align: center;
+}
+
+#about .fade-in {
+    transition: opacity 300ms;
+    will-change: opacity;
+    transition-delay: 300ms;
+    z-index: 11;
+    pointer-events: all;
+}
+
+#about:not(:target) .fade-in {
+    opacity: 0;
+    pointer-events: none;
+    transition-delay: 0;
+}
+
+#about .logo {
+    --icon-size: 96px;
+}
+
+#about x-background {
+    position: absolute;
+    top: calc(32px - 200px);
+    right: calc(32px - 200px);
+    width: 400px;
+    height: 400px;
+    border-radius: 50%;
+    background: var(--primary-color);
+    transform: scale(0);
+    z-index: -1;
+}
+
+/* Hack such that initial scale(0) isn't animated */
+#about x-background {
+    will-change: transform;
+    transition: transform 800ms cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+#about:target x-background {
+    transform: scale(12);
+}
+
+#about .row a {
+    margin: 8px 8px -16px;
+}
+
+
+/* Loading Indicator */
+
+.progress {
+    width: 80px;
+    height: 80px;
+    position: absolute;
+    top: 0px;
+    clip: rect(0px, 80px, 80px, 40px);
+    --progress: rotate(0deg);
+    transition: transform 200ms;
+}
+
+.circle {
+    width: 72px;
+    height: 72px;
+    border: 4px solid var(--primary-color);
+    border-radius: 40px;
+    position: absolute;
+    clip: rect(0px, 40px, 80px, 0px);
+    will-change: transform;
+    transform: var(--progress);
+}
+
+.over50 {
+    clip: rect(auto, auto, auto, auto);
+}
+
+.over50 .circle.right {
+    transform: rotate(180deg);
+}
+
+
+/* Generic placeholder */
+[placeholder]:empty:before {
+    content: attr(placeholder);
+}
+
+/* Toast */
+
+.toast-container {
+    padding: 0 8px 24px;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+x-toast {
+    position: absolute;
+    min-height: 48px;
+    bottom: 24px;
+    width: 100%;
+    max-width: 344px;
+    background-color: #323232;
+    color: rgba(255, 255, 255, 0.95);
+    align-items: center;
+    box-sizing: border-box;
+    padding: 8px 24px;
+    z-index: 20;
+    transition: opacity 200ms, transform 300ms ease-out;
+    cursor: default;
+    line-height: 24px;
+    border-radius: 8px;
+    pointer-events: all;
+}
+
+x-toast:not([show]):not(:hover) {
+    opacity: 0;
+    transform: translateY(100px);
+}
+
+
+/* Instructions */
+
+x-instructions {
+    position: absolute;
+    top: 120px;
+    opacity: 0.5;
+    transition: opacity 300ms;
+    z-index: -1;
+    text-align: center;
+}
+
+x-instructions:before {
+    content: attr(mobile);
+}
+
+x-peers:empty~x-instructions {
+    opacity: 0;
+}
+
+
+/* Responsive Styles */
+
+@media (min-height: 800px) {
+    footer {
+        margin-bottom: 16px;
+    }
+}
+
+@media screen and (min-height: 800px),
+screen and (min-width: 1100px) {
+    x-instructions:before {
+        content: attr(desktop);
+    }
+}
+
+@media (max-height: 420px) {
+    x-instructions {
+        top: 24px;
+    }
+
+    footer .logo {
+        --icon-size: 40px;
+    }
+}
+
+/* 
+    iOS specific styles
+*/
+@supports (-webkit-overflow-scrolling: touch) {
+
+    
+    html {
+        position: fixed;
+    }
+
+    x-instructions:before {
+        content: attr(mobile);
+    }
+}
+
+/*
+    Color Themes
+*/
+
+/* Default colors */
+body {
+    --text-color: #333;
+    --bg-color: #fafafa;
+    --bg-color-secondary: #f1f3f4;
+}
+
+/* Colored Elements */
+body {
+    color: var(--text-color);
+    background-color: var(--bg-color);
+    transition: background-color 0.5s ease;
+}
+
+x-dialog x-paper {
+    background-color: var(--bg-color);
+}
+
+.textarea {
+    color: var(--text-color);
+    background-color: var(--bg-color-secondary);
+}
+/* Image Preview */
+#img-preview{
+    max-width: 100%;
+    max-height: 50vh;
+    margin: auto;
+    display: block;
+}
+
+.preview-fallback {
+    color: var(--text-color);
+    opacity: 0.75;
+    font-size: 13px;
+    padding: 12px 4px;
+    text-align: center;
+    max-width: 320px;
+    margin: auto;
+}
+
+/*
+    Edge specific styles
+*/
+@supports (-ms-ime-align: auto) {
+
+    html,
+    body {
+        overflow: hidden;
+    }
+}
+
+/* ===== 随手传新增样式 ===== */
+
+/* 房间码栏 */
+.room-bar {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: calc(100% - 32px);
+    padding: 8px 14px;
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    font-size: 14px;
+    color: var(--text-color);
+}
+
+@media (prefers-color-scheme: dark) {
+    .room-bar {
+        background: rgba(40, 44, 52, 0.94);
+        color: #eee;
+    }
+}
+
+.room-bar strong {
+    letter-spacing: 2px;
+    font-size: 16px;
+    color: var(--primary-color);
+}
+
+.room-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.room-button {
+    border: 1px solid var(--primary-color);
+    background: transparent;
+    color: var(--primary-color);
+    border-radius: 16px;
+    padding: 4px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    line-height: 20px;
+}
+
+.room-button:hover {
+    background: var(--primary-color);
+    color: #fff;
+}
+
+.room-button.danger {
+    border-color: #d97706;
+    color: #d97706;
+}
+
+.room-button.danger:hover {
+    background: #d97706;
+    color: #fff;
+}
+
+/* 环境提示条 */
+.browser-hint {
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    max-width: calc(100% - 32px);
+    padding: 10px 16px;
+    border-radius: 8px;
+    background: #fef3c7;
+    color: #92400e;
+    font-size: 13px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+/* 传输状态条 */
+.transfer-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: min(560px, calc(100% - 32px));
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+    font-size: 13px;
+}
+
+@media (prefers-color-scheme: dark) {
+    .transfer-bar {
+        background: rgba(40, 44, 52, 0.96);
+        color: #eee;
+    }
+}
+
+/* 传输中常驻提示与重试按钮（D2） */
+.transfer-bar {
+    flex-wrap: wrap;
+}
+
+/* 传输中前台提醒：屏幕中部浮层（位于设备卡片下方，不遮挡设备图标） */
+.transfer-foreground-hint {
+    position: fixed;
+    left: 50%;
+    top: calc(50% + 148px);
+    transform: translateX(-50%);
+    z-index: 7;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: rgba(17, 24, 39, 0.82);
+    color: #fff;
+    font-size: 13px;
+    line-height: 20px;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    animation: hint-rise 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.transfer-foreground-hint .hint-icon {
+    width: 18px;
+    height: 18px;
+    fill: #fbbf24;
+    flex: 0 0 auto;
+}
+
+@keyframes hint-rise {
+    from {
+        opacity: 0;
+        transform: translate(-50%, 10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
+}
+
+@media (max-width: 420px), (max-height: 640px) {
+    .transfer-foreground-hint {
+        top: calc(50% + 124px);
+        max-width: calc(100% - 48px);
+        white-space: normal;
+        text-align: left;
+        padding: 8px 14px;
+        font-size: 12px;
+    }
+}
+
+.transfer-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+
+#transferName {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#transferRate {
+    color: #6b7280;
+    font-size: 12px;
+}
+
+.transfer-progress {
+    flex: 1.2;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(128, 128, 128, 0.25);
+    overflow: hidden;
+}
+
+#transferProgressFill {
+    height: 100%;
+    width: 0;
+    background: var(--primary-color);
+    transition: width 0.2s linear;
+}
+
+/* 连接路径徽章与手动切换 */
+.path-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.path-mode {
+    font-size: 12px;
+    padding: 2px 4px;
+    border-radius: 8px;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    background: transparent;
+    color: inherit;
+    max-width: 92px;
+}
+
+.path-badge {
+    margin-top: 4px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    color: #fff;
+    white-space: nowrap;
+}
+
+.path-lan {
+    background: #16a34a;
+}
+
+.path-wan {
+    background: #2563eb;
+}
+
+.path-relay {
+    background: #d97706;
+}
+
+/* 房间码输入框 */
+.room-code-input {
+    width: 100%;
+    margin: 16px 0;
+    padding: 10px;
+    font-size: 24px;
+    letter-spacing: 8px;
+    text-align: center;
+    text-transform: uppercase;
+    border: 2px solid var(--primary-color);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+}
+
+.room-code-input.invalid {
+    border-color: #dc2626;
+}
+
+/* 二维码 */
+.qr-paper img {
+    display: block;
+    width: 240px;
+    height: 240px;
+    margin: 8px auto;
+    image-rendering: pixelated;
+}
+
+/* 扫码预览：正方形裁切，摄像头画面不撑破对话框 */
+.scan-video {
+    display: block;
+    width: 240px;
+    height: 240px;
+    margin: 8px auto;
+    object-fit: cover;
+    border-radius: 12px;
+    background: #111827;
+}
+
+/* 关于页说明 */
+.about-text {
+    max-width: 480px;
+    padding: 0 24px;
+    margin: 12px 0;
+    font-size: 13px;
+    line-height: 1.7;
+    color: #555;
+}
+
+@media (prefers-color-scheme: dark) {
+    .about-text {
+        color: #bbb;
+    }
+}
+
+/* 窄屏适配：房间码栏下移到页头下方，按钮缩小 */
+@media (max-width: 640px) {
+    .room-bar {
+        top: 56px;
+        left: 8px;
+        right: 8px;
+        transform: none;
+        max-width: none;
+        padding: 6px 10px;
+        border-radius: 12px;
+        font-size: 13px;
+        gap: 6px;
+    }
+
+    .room-bar strong {
+        font-size: 14px;
+        letter-spacing: 1px;
+    }
+
+    .room-button {
+        padding: 3px 10px;
+        font-size: 12px;
+    }
+
+    .browser-hint {
+        top: 128px;
+        font-size: 12px;
+    }
+
+    .transfer-bar {
+        bottom: 8px;
+        padding: 8px 10px;
+        gap: 8px;
+    }
+
+    .transfer-info {
+        flex-basis: 40%;
+    }
+}
+
+
+/* ?demo=1 答辩投影高对比二维码（普通页面不受影响） */
+body.demo-mode #qrImage {
+    width: 360px !important;
+    height: 360px !important;
+    padding: 16px;
+    background: #ffffff;
+    border-radius: 12px;
+}
+
+body.demo-mode #qrCodeText {
+    font-size: 48px;
+    letter-spacing: 8px;
+    font-weight: 700;
+}
+
+#roomCodeValue {
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
+
+#roomCodeValue.copied::after {
+    content: " ✓";
+    font-size: 0.85em;
+    opacity: 0.9;
+}
+
+/* 上次房间重进横幅（UI-055/056） */
+.rejoin-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(66, 133, 244, 0.12);
+    font-size: 14px;
+}
+.rejoin-banner[hidden] {
+    display: none;
+}
+.rejoin-btn {
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.rejoin-dismiss {
+    margin-left: auto;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+/* 可点击修改的本机设备名（UI-054） */
+.editable-name {
+    cursor: pointer;
+    border-bottom: 1px dashed currentColor;
+}
+
+/* 修改设备名对话框（UI-054） */
+.rename-dialog {
+    border: none;
+    border-radius: 12px;
+    padding: 16px 20px;
+    max-width: 320px;
+    width: calc(100% - 32px);
+}
+.rename-dialog input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    margin: 10px 0 14px;
+}
+.rename-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}

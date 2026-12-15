@@ -1,0 +1,24 @@
+[Unit]
+Description=Suishouchuan Signaling & API Server
+After=network-online.target coturn.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=suishouchuan
+Group=suishouchuan
+WorkingDirectory=/opt/suishouchuan/current/server
+EnvironmentFile=/etc/suishouchuan/env
+Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=256
+ExecStart=/usr/bin/node /opt/suishouchuan/current/server/index.js
+Restart=always
+RestartSec=3
+MemoryMax=300M
+LimitNOFILE=4096
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=suishouchuan
+
+[Install]
+WantedBy=multi-user.target

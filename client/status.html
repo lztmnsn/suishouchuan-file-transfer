@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>随手传运行看板</title>
+    <style>
+        :root {
+            --bg: #f5f7fa;
+            --card: #ffffff;
+            --text: #1f2937;
+            --muted: #6b7280;
+            --accent: #2563eb;
+            --ok: #16a34a;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #111827;
+                --card: #1f2937;
+                --text: #f3f4f6;
+                --muted: #9ca3af;
+                --accent: #60a5fa;
+                --ok: #4ade80;
+            }
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 24px 16px 48px;
+            background: var(--bg);
+            color: var(--text);
+            font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+        }
+        h1 { font-size: 22px; margin: 0 0 4px; }
+        .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 12px;
+            max-width: 1000px;
+        }
+        .card {
+            background: var(--card);
+            border-radius: 10px;
+            padding: 14px 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,.08);
+        }
+        .card .label { color: var(--muted); font-size: 12px; }
+        .card .value { font-size: 24px; font-weight: 600; margin-top: 6px; }
+        .card .value.small { font-size: 16px; }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            max-width: 1000px;
+            margin-top: 20px;
+            background: var(--card);
+            border-radius: 10px;
+            overflow: hidden;
+            font-size: 13px;
+        }
+        th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid rgba(128,128,128,.15); }
+        th { color: var(--muted); font-weight: 500; }
+        .bars { max-width: 1000px; margin-top: 20px; background: var(--card); border-radius: 10px; padding: 16px; }
+        .bar-row { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 4px 0; }
+        .bar-label { width: 110px; color: var(--muted); }
+        .bar { height: 10px; background: var(--accent); border-radius: 4px; min-width: 1px; }
+        .token-box { max-width: 1000px; margin-bottom: 16px; display: flex; gap: 8px; }
+        input { flex: 1; padding: 8px 10px; border-radius: 6px; border: 1px solid #ccc; font-size: 13px; }
+        button { padding: 8px 14px; border-radius: 6px; border: 0; background: var(--accent); color: #fff; font-size: 13px; cursor: pointer; }
+        .ok { color: var(--ok); }
+        .muted { color: var(--muted); }
+        .footer { max-width: 1000px; margin-top: 24px; color: var(--muted); font-size: 12px; }
+    </style>
+</head>
+
+<body>
+    <h1>随手传运行看板</h1>
+    <div class="sub">数据每 10 秒自动刷新；只显示计数，不包含文件名与传输内容。</div>
+
+    <div class="token-box">
+        <input id="tokenInput" placeholder="输入看板令牌（METRICS_TOKEN）" autocomplete="off">
+        <button id="btnLoad">载入</button>
+    </div>
+
+    <div class="grid">
+        <div class="card"><div class="label">运行版本</div><div class="value small" id="version">-</div></div>
+        <div class="card"><div class="label">连续运行</div><div class="value" id="uptime">-</div></div>
+        <div class="card"><div class="label">在线设备</div><div class="value" id="onlinePeers">-</div></div>
+        <div class="card"><div class="label">房间码房间</div><div class="value" id="codeRooms">-</div></div>
+        <div class="card"><div class="label">同网房间</div><div class="value" id="lanRooms">-</div></div>
+        <div class="card"><div class="label">进程内存</div><div class="value small" id="memory">-</div></div>
+    </div>
+
+    <table>
+        <thead><tr><th>累计计数</th><th>数值</th></tr></thead>
+        <tbody id="totalsBody"></tbody>
+    </table>
+
+    <div class="bars">
+        <div class="label muted">最近 24 小时连接数</div>
+        <div id="hourlyBars"></div>
+    </div>
+
+    <div class="footer">随手传 · 网工2402第五组 · 基于 Snapdrop 二次开发（GPL-3.0）</div>
+
+    <script>
+        const tokenFromUrl = new URLSearchParams(location.search).get('token');
+        if (tokenFromUrl) document.getElementById('tokenInput').value = tokenFromUrl;
+
+        function formatUptime(sec) {
+            if (!sec) return '0 秒';
+            const d = Math.floor(sec / 86400);
+            const h = Math.floor(sec % 86400 / 3600);
+            const m = Math.floor(sec % 3600 / 60);
+            const s = sec % 60;
+            return (d > 0 ? d + ' 天 ' : '') + (h > 0 ? h + ' 小时 ' : '') + (m > 0 ? m + ' 分 ' : '') + s + ' 秒';
+        }
+
+        const TOTAL_LABELS = {
+            wsConnections: '累计连接数',
+            roomsCreated: '累计创建房间数',
+            roomJoins: '累计加入房间数',
+            iceConfigIssued: '累计签发中转凭据',
+            blockedMalformedMsg: '拦截异常消息',
+            blockedAuthSpoof: '拦截身份冒用',
+            blockedRateLimit: '触发限流次数',
+            transfersCancelled: '取消传输次数',
+        };
+
+        async function load() {
+            const token = document.getElementById('tokenInput').value.trim();
+            if (!token) return;
+            try {
+                const res = await fetch('/api/metrics?token=' + encodeURIComponent(token), { cache: 'no-store' });
+                if (!res.ok) {
+                    document.getElementById('version').textContent = '令牌无效';
+                    return;
+                }
+                const data = await res.json();
+                document.getElementById('version').textContent = data.version;
+                document.getElementById('uptime').textContent = formatUptime(data.uptimeSec);
+                document.getElementById('onlinePeers').textContent = data.realtime.onlinePeers;
+                document.getElementById('codeRooms').textContent = data.realtime.codeRooms;
+                document.getElementById('lanRooms').textContent = data.realtime.lanRooms;
+                document.getElementById('memory').textContent = data.realtime.memoryRssMB + ' MB';
+
+                const tbody = document.getElementById('totalsBody');
+                tbody.innerHTML = '';
+                for (const key of Object.keys(TOTAL_LABELS)) {
+                    const tr = document.createElement('tr');
+                    const td1 = document.createElement('td');
+                    td1.textContent = TOTAL_LABELS[key];
+                    const td2 = document.createElement('td');
+                    td2.textContent = data.totals[key] || 0;
+                    tr.appendChild(td1);
+                    tr.appendChild(td2);
+                    tbody.appendChild(tr);
+                }
+
+                const bars = document.getElementById('hourlyBars');
+                bars.innerHTML = '';
+                const buckets = data.hourlyBuckets || [];
+                const max = Math.max(1, ...buckets.map(b => b.connections));
+                buckets.forEach(b => {
+                    const row = document.createElement('div');
+                    row.className = 'bar-row';
+                    const label = document.createElement('div');
+                    label.className = 'bar-label';
+                    label.textContent = b.hour.slice(5).replace('T', ' 时');
+                    const bar = document.createElement('div');
+                    bar.className = 'bar';
+                    bar.style.width = Math.max(2, b.connections / max * 70) + '%';
+                    bar.title = b.connections + ' 次连接';
+                    row.appendChild(label);
+                    row.appendChild(bar);
+                    bars.appendChild(row);
+                });
+            } catch (e) {
+                console.warn('看板刷新失败', e);
+            }
+        }
+
+        document.getElementById('btnLoad').addEventListener('click', load);
+        if (document.getElementById('tokenInput').value) load();
+        setInterval(() => {
+            if (document.getElementById('tokenInput').value.trim()) load();
+        }, 10000);
+    </script>
+</body>
+
+</html>

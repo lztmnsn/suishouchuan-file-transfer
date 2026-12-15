@@ -1,0 +1,16 @@
+{
+  "name": "suishouchuan",
+  "version": "1.0.0",
+  "description": "随手传：基于 Snapdrop 二次开发的跨设备文件互传系统（GPL-3.0）",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "author": "网工2402第五组",
+  "license": "GPL-3.0",
+  "dependencies": {
+    "ua-parser-js": "^1.0.40",
+    "unique-names-generator": "^4.7.1",
+    "ws": "^8.18.0"
+  }
+}

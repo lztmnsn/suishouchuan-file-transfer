@@ -1,0 +1,148 @@
+# 随手传改造记录（CHANGELOG）
+
+本仓库基于 Snapdrop 二次开发，遵守 GPL-3.0 许可证。原项目版权与许可证见 LICENSE 与 README.md。
+
+## 基线说明
+
+- 基线仓库：https://github.com/RobinLinus/snapdrop
+- 基线提交：f88d46e（2024-08-31，最后一次代码提交；2026-09 的两个提交仅修改 README 与域名）
+- 需求分析报告 V0.5 中记录的「b8b78cc（2025-02-10）」经核对在仓库中不存在；
+  按报告附录 B 的代码行数（服务端 245 非空行、客户端三脚本 1031 非空行）核对，
+  与 f88d46e 完全一致，故以 f88d46e 作为实际基线。
+
+## v2.0.0（2026-12-15）
+
+### 核心升级（Milestone 1–4 完整收官）
+- **AirDrop 极简自适应玻璃拟态 UI 与连接透视抽屉（M2/M4）**：
+  - 移除 `PeerUI` 首屏裸露的传输模式下拉框与底层协议延迟标签，收敛至操作面板与连接透视抽屉；
+  - 顶栏低频入口收口至「更多」菜单，二维码升级为 4 模块静区（`createDataURL(8, 32)`）与深色隔离纯白卡片；
+  - M4 视觉精修：修正 `#v2TransferDock` 层级（`z-index: 9` 严格低于模态框）与浅色模式 `.v2-batch-item` 对比度令牌，统一 `#qrDialog` 关闭按钮样式。
+- **高可用房间状态机与跨端 PWA 通知闭环（M2/M4）**：
+  - 新增 `GET /api/room-status` 无损存活查询接口，修复双人退单人永不过期缺陷，前端收编为单一去重重连调度器 `RoomRejoinScheduler` 并在入房后自动剥离 URL `?room=`；
+  - 根治 `Notifications` 4 处跨端 Bug，在 `service-worker.js` 落地 `notificationclick` 聚焦逻辑，修正 `manifest.json` 为 `standalone` 并配置前端 `{ updateViaCache: 'none' }`；
+  - 升级 `deploy/nginx-suishouchuan.conf`，新增 `/service-worker.js` 与 `/manifest.json` 防缓存头并显式保留安全响应头。
+- **传输引擎 V2：批量 7 态队列、4 GiB 防 OOM 流式落盘与跨进程断点续传（M3/M4）**：
+  - 新增批量多文件 7 态队列、单文件故障隔离与右下角折叠胶囊项级控制（暂停/继续/跳过/重试）；
+  - 升级 OPFS 渐进配额策略、`> 128 MiB` 防 OOM 硬闸、桌面 `showSaveFilePicker` 直存与「释放临时缓存」按钮，拆除大文件 `readAsDataURL` 内存炸弹；
+  - 落地零 OOM 采样 SHA-256 指纹 + `.meta.json` 24 小时保护的跨刷新断点续传；保留 96 KB 并发文字背压红线与 `tls-first` 中继策略；
+  - M4 修复发送端暂停时接收端暂存复位（`Bug-R1`）与自动下载模式批量多文件连续出队（`Bug-R2`）。
+- **双浏览器真实 WebRTC E2E 与全量离线门禁（M4）**：
+  - 新增 `scripts/test_m4_webrtc_e2e.py`（真实双 Context WebRTC 建连、批量跳过、72 MiB OPFS Worker 跨刷新续传 SHA-256 逐字节一致、并发文字 `< 1s`、0 报错）与 `tests/test-m4-bugfix-unit.js`；
+  - 同步升级《随手传核心底层原理与答辩应答手册.md》并新增脱敏上线/回滚清单 `docs/v2.0.0-release-checklist.md`。
+
+## v1.0.6-rc5（2026-12-02）
+
+### 新增与修复
+
+- 设备名简化与自定义（UI-054）：默认名改为「手机 N / 电脑 N」最小空闲序号，入房/跨房同名自动顺延（如「测试机 → 测试机 2」）；点击本机设备名弹窗改名，自定义名写入 localStorage，刷新后经 WebSocket 查询参数 preferredName 保持；留空恢复默认；同房对端实时收到 peer-renamed 并刷新设备卡片
+- 返回上次房间（UI-055/056）：进入 6 位房间时记录 `{code, savedAt}`（30 分钟 TTL），重开根路径展示「上次房间」横幅并可一键重进；主动退房或房间不存在时立即清空缓存并通过 history.replaceState 剥离 URL `?room=`；超过 30 分钟自动清理且不展示横幅
+- 进度圈清零（UI-057）：传输结束/取消/重试时设备卡片进度圈双端归零，连续第二轮传输正常激活
+- 收文件自动关二维码（UI-058）：接收端收到文件时自动关闭二维码对话框并提示一次，关闭态不误弹提示
+- 点房间码复制（UI-053）：房间码文本可点击复制纯 6 位码，复制成功显示勾选反馈，剪贴板拒绝时降级 execCommand
+- 版本三处同步：server/config.js、client/index.html（appVersion）、client/service-worker.js（CACHE_NAME）统一为 v1.0.6-rc5
+
+## v1.0.6-rc4（2026-12-01）
+
+### 新增与修复
+
+- 文字优先：独立控制通道 ctrl-channel（negotiated id 100）+ 自适应背压（64KB/0.35）+ 300ms 让行；冷启动自动建连，文件传输中发文字实测 100–320ms
+- 切后台恢复：传输条常驻提示、Screen Wake Lock 回前台重锁、双看门狗后台暂停与 15 秒宽限、断链对称重建、一键重试
+- 服务端同 peerId 重连修复（旧连接不再误踢新连接）、房间宽限清理、跨 IP 重连旧 LAN 补发 peer-left；心跳 2s→15s
+- ICE 候选本地/远端队列分离；礼让方 failed 后连接壳重建；指纹变更被动重建
+- 图片预览：魔数缩略图（≤320px、≤14KB、1s 超时）、inferMime 排除 SVG、接收端双重白名单、损坏图占位、ObjectURL 生命周期修正
+- 并发互传收发状态隔离、取消不再误报失败、离线/离房自动收起重试按钮
+
+## v1.0.6-rc3（2026-12-01）
+
+### 修复
+
+- 路径判定（BR-06）：排除运营商 CGNAT 100.64/10 与高延迟 10.x，局域网需 host+host 且私网同 /24 且 RTT ≤25ms，4G 不再误显示「局域网直连」
+- 设备卡片文字截断：状态/设备名改为单行省略，英文 `Transferring...` 改中文「传输中…」
+- 接收完成进度条卡在 1.2/1.3 MB：完成瞬间补齐 100% 并复位传输条
+
+### 新增
+
+- 四态连接方式切换（自动 / 局域网 / 公网直连 / 服务器中转）：双端同步重建，8 秒不可达自动回退自动模式；切换时取消在途传输
+- 首次连接路径提示：局域网提示最快，跨网提示可切换
+- 分片自适应 32 KB（按 `sctp.maxMessageSize` 折半，受限浏览器自动降级）
+
+## v1.0.6-rc2（2026-12-01）
+
+### 修复
+
+- 并发建通道时双 DataChannel 互相自杀：本地通道打 `_isLocal` 标记，按 impolite 方通道唯一胜出裁决；礼让方回滚前解绑并关闭本地旧通道；发送端改用通道等待队列，杜绝旧通道实例死等与重复 Offer
+
+## v1.0.6-rc1（2026-12-01）
+
+### 修复
+
+- 跨网房间码双向传输：房间成员列表接入 PeersManager 差量同步，引入 RFC 8829 完美协商、发送前主动建通道与 ICE 候选缓冲，修复「创建者→加入者可用、反向无反应」与「收方无任何提示」
+- 房间切换差量同步：退出房间时移除远端设备、保留同网设备，杜绝幽灵图标
+- 房内成员数实时广播（room-members），创建者界面同步显示 2/8
+- 发送端建连预通知（transfer-notify）：接收端在数据通道打通前即显示「对方正在建立连接，准备发送…」
+
+### 新增
+
+- 网页「扫码加入房间」：后置摄像头 5 fps 中心裁剪解码（jsQR v1.4.0，Apache-2.0，本地托管），支持相册/拍照图片兜底，关窗与切页立即释放摄像头
+
+## v1.0.5-rc1（2026-11-30）
+
+### 新增
+
+- pagehide/beforeunload 主动关闭全部 RTCPeerConnection 与 WS，立即回收 TURN 分配（G-01）
+- `?record=1` 真机传输记录器：每次传输导出 1 条汇总行 CSV（bytes/totalBytes/elapsedMs/avgKbps/status）
+- Screen Wake Lock：传输期间保持屏幕常亮，降低真机息屏断传
+- `?demo=1` 答辩投影高对比二维码（360px 二维码 + 48px 房间码）
+- iOS Safari 大文件防 OOM：FileDigester 每累计 4 MB 压实为单个 Blob
+
+### 安全与测试
+
+- tests/lib-turn-probe.js：纯 Node RFC 5766 单分配 TURN 探针，替代 turnutils_uclient（零泄漏）
+- 安全 turn 模式改为单分配探针：正对照、127.0.0.1 403、过期 401、Refresh(0) 释放
+- coturn 目标配置：user-quota=12、bps-capacity=72000000（72M÷2M=36 与 total-quota 对齐）
+- Service Worker 注册增加全量守卫与 `.catch()`，禁 SW/隐私模式下静默降级
+
+## v1.0.4（2026-11-30）
+
+### 修复
+
+- 速率显示：重写为 1 秒定时采样 + 5 秒滑动窗口，收发双端一致；首 1.5 秒与低速时显示「计算中…」，预计剩余时间无效时不再显示夸张数字（D-04、A-04）
+- 30 MB 中转：分区标记只报进度不阻塞，全程由 bufferedAmount 背压控制并刷新看门狗（D-09）
+
+### 安全加固
+
+- SSH 关闭密码登录（sshd_config.d 硬化文件，PermitRootLogin prohibit-password）
+- coturn 配额按字节/秒单位校正：max-bps=5 Mbps、bps-capacity=15 Mbps、user-quota=6、total-quota=36、max-allocate-lifetime=600
+- /probe/ 目录迁出发布目录至 /var/lib/suishouchuan/probe，Nginx 仅放行本机与服务器公网地址
+- 安全测试拆分为 --mode http（外部经 Nginx）与 --mode turn（服务器）双模式
+
+### 其他
+
+- 基线提交号全仓库统一为 f88d46e（2024-08-31），附需求报告 V0.5 的 b8b78cc 勘误
+- 新增 docs/id-mapping.md 编号映射表、deploy/probe-suishouchuan.sh 巡检脚本、tests/check-gpl.sh 与 test-ratemeter-unit.js
+
+## v1.0.0（2026-11-30）
+
+### 新增
+
+- 服务端拆分为 config、auth、room-manager、rate-limiter、turn-auth、metrics、index 七个模块
+- 6 位房间码：31 字符表、8 设备上限、30 分钟无人加入作废（FR-09 至 FR-11）
+- 自建 STUN/TURN 动态下发与 1 小时临时凭据、48 分钟自动续期（FR-12 至 FR-15）
+- 连接路径判定：基于 getStats 的局域网直连、公网直连、服务器中转三态显示（FR-16、BR-06）
+- 运行看板 /status.html 与 /api/metrics（FR-24）
+- 健康检查 /health、结构化 JSON 日志、运行统计 5 分钟快照（FR-24、FR-36、FR-37）
+- 设备身份 HMAC-SHA256 签名 Cookie（FR-25，修复 D-03、D-04）
+- 异常消息五层防护：帧限长、类型守卫、动作白名单、房间表查找、发送状态检查（FR-27，修复 D-01）
+- 三级限流：20 连接/IP、5 建房/分、30 消息/秒、猜码冷却（FR-35，修复 D-13）
+- 中文界面、微信/QQ 引导、全本地资源（FR-21）
+- 二维码扫码入房（本地 qrcode-generator，O-02）
+- 传输状态机、16 KB 分片、缓冲背压、取消与看门狗（FR-31 至 FR-33，修复 D-09、D-10、D-11）
+- 5 秒断线重连与切后台恢复（FR-06，修复 D-05）
+- 原子发布与回滚脚本、systemd 守护（FR-34、FR-40）
+
+### 修改
+
+- server/index.js：由单文件重构为模块化入口，HTTP 与 WebSocket 合并监听
+- client/index.html、styles.css、scripts/network.js、scripts/ui.js：全量中文化与功能改造
+- client/manifest.json、service-worker.js：中文名称、带版本缓存与更新提示（FR-30，修复 D-07）
+- server/package.json：升级 ws 至 8.x、ua-parser-js 至 1.x（FR-29，修复 D-06）

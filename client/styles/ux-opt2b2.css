@@ -1,0 +1,554 @@
+/*
+ * 随手传（Suishouchuan）OPT-2B-2B 连接透视卡、房间分享卡与设备命名弹窗样式层
+ * 原则：复用 polish.css 双主题令牌；绝不改变 x-peer / room-bar / footer 几何以保障三视口零重叠
+ */
+
+/* ===== 1. 连接透视卡（#connInsightModal） ===== */
+
+.ux-conn-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    box-sizing: border-box;
+    background: rgba(2, 6, 23, 0.56);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    opacity: 0;
+    transition: opacity 180ms ease;
+}
+
+.ux-conn-backdrop[hidden] {
+    display: none !important;
+}
+
+.ux-conn-backdrop.open {
+    opacity: 1;
+}
+
+.ux-conn-panel {
+    width: min(468px, 100%);
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    border-radius: 24px;
+    padding: 16px 18px 16px;
+    box-sizing: border-box;
+    background: var(--surface-glass-strong);
+    color: var(--text-color);
+    border: 1px solid var(--surface-border);
+    box-shadow: var(--surface-shadow-lg);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    backdrop-filter: blur(22px) saturate(160%);
+    transform: translateY(12px) scale(0.97);
+    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    text-align: left;
+}
+
+.ux-conn-backdrop.open .ux-conn-panel {
+    transform: translateY(0) scale(1);
+}
+
+.ux-conn-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.ux-conn-title-group {
+    min-width: 0;
+    flex: 1;
+}
+
+.ux-conn-peer-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ux-conn-peer-name {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-color);
+    max-width: 210px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ux-conn-stage-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #ffffff;
+    background: #64748b;
+    white-space: nowrap;
+}
+
+.ux-conn-stage-badge.tone-lan {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+}
+
+.ux-conn-stage-badge.tone-wan {
+    background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+}
+
+.ux-conn-stage-badge.tone-relay {
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+}
+
+.ux-conn-stage-badge.tone-pending {
+    background: linear-gradient(135deg, #06b6d4 0%, #0284c7 100%);
+}
+
+.ux-conn-stage-badge.tone-warn {
+    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+}
+
+.ux-conn-updated {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
+.ux-conn-hero {
+    padding: 12px 13px;
+    border-radius: 16px;
+    background: var(--bg-color-secondary);
+    border: 1px solid var(--surface-border);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.ux-conn-hero-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ux-conn-headline {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-color);
+}
+
+.ux-conn-privacy-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--primary-soft);
+    color: var(--primary-color);
+}
+
+.ux-conn-privacy-pill.kind-direct {
+    background: rgba(16, 185, 129, 0.16);
+    color: var(--success-color);
+}
+
+.ux-conn-privacy-pill.kind-relay {
+    background: rgba(245, 158, 11, 0.18);
+    color: var(--warning-color);
+}
+
+.ux-conn-principle {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.ux-conn-notice {
+    padding: 7px 10px;
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.34);
+    color: var(--text-color);
+}
+
+.ux-conn-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.ux-metric-box {
+    padding: 9px 11px;
+    border-radius: 14px;
+    background: var(--bg-color-secondary);
+    border: 1px solid var(--surface-border);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.ux-metric-box.span-2 {
+    grid-column: span 2;
+}
+
+.ux-metric-label {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.ux-metric-val {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-color);
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+}
+
+.ux-rtt-pill {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--primary-soft);
+    color: var(--primary-color);
+}
+
+.ux-rtt-pill.level-excellent {
+    background: rgba(16, 185, 129, 0.18);
+    color: var(--success-color);
+}
+
+.ux-rtt-pill.level-good {
+    background: rgba(59, 130, 246, 0.18);
+    color: var(--primary-color);
+}
+
+.ux-rtt-pill.level-fair,
+.ux-rtt-pill.level-poor {
+    background: rgba(245, 158, 11, 0.18);
+    color: var(--warning-color);
+}
+
+.ux-conn-mode-section {
+    padding: 10px 12px;
+    border-radius: 16px;
+    background: var(--bg-color-secondary);
+    border: 1px solid var(--surface-border);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.ux-conn-mode-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.ux-conn-modes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.ux-conn-mode-btn {
+    border: 1px solid var(--surface-border);
+    background: var(--surface-glass-strong);
+    color: var(--text-color);
+    border-radius: 10px;
+    padding: 6px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.ux-conn-mode-btn:hover {
+    border-color: var(--primary-color);
+}
+
+.ux-conn-mode-btn.active {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: #ffffff;
+}
+
+.ux-conn-mode-hint {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+
+.ux-conn-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ux-conn-btn {
+    border: 1px solid var(--surface-border);
+    background: var(--surface-glass-strong);
+    color: var(--text-color);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.ux-conn-btn:hover {
+    border-color: var(--primary-color);
+    color: var(--primary-color);
+}
+
+.ux-conn-btn.primary {
+    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+    border-color: transparent;
+    color: #ffffff;
+}
+
+.ux-conn-btn.primary:hover {
+    filter: brightness(1.06);
+    color: #ffffff;
+}
+
+/* ===== 2. 高颜值房间分享卡（增强 #qrDialog） ===== */
+
+#qrDialog x-paper.ux-share-card {
+    max-width: min(416px, calc(100vw - 24px));
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    text-align: center;
+    padding: 18px 20px 14px;
+}
+
+#qrDialog x-paper.ux-share-card h3 {
+    margin: 0 0 8px;
+}
+
+.ux-share-meta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
+.ux-share-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--primary-soft);
+    color: var(--primary-color);
+    font-variant-numeric: tabular-nums;
+}
+
+.ux-share-pill.is-full,
+.ux-share-pill[data-urgency="soon"],
+.ux-share-pill[data-urgency="expired"] {
+    background: rgba(245, 158, 11, 0.18);
+    color: var(--warning-color);
+}
+
+.ux-share-slots {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin: 8px auto 6px;
+    cursor: pointer;
+}
+
+.ux-share-slot {
+    width: 34px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--bg-color-secondary);
+    border: 1px solid var(--card-hover-border);
+    color: var(--primary-color);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 20px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+body.demo-mode .ux-share-slots {
+    display: none;
+}
+
+.ux-share-qr-frame {
+    display: inline-flex;
+    padding: 10px;
+    border-radius: 16px;
+    background: #ffffff;
+    box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.25);
+    margin: 6px auto 10px;
+}
+
+.ux-share-qr-frame #qrImage {
+    margin: 0;
+    width: 212px;
+    height: 212px;
+}
+
+.ux-share-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    margin: 6px 0 4px;
+}
+
+.ux-share-btn {
+    border: 1px solid var(--surface-border);
+    background: var(--bg-color-secondary);
+    color: var(--text-color);
+    border-radius: 12px;
+    padding: 8px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.ux-share-btn:hover {
+    border-color: var(--primary-color);
+    color: var(--primary-color);
+}
+
+.ux-share-btn.primary {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: #ffffff;
+}
+
+.ux-share-btn.copied {
+    background: var(--success-color);
+    border-color: var(--success-color);
+    color: #ffffff;
+}
+
+/* ===== 3. 设备命名弹窗打磨（增强 #renameDialog） ===== */
+
+.rename-dialog.ux-rename-dialog {
+    max-width: 376px;
+    width: calc(100% - 28px);
+}
+
+.rename-dialog.ux-rename-dialog h3 {
+    margin: 0 0 8px;
+}
+
+.rename-dialog.ux-rename-dialog input {
+    margin: 6px 0 6px;
+}
+
+.ux-rename-meta {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+
+.ux-rename-counter {
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--bg-color-secondary);
+}
+
+.ux-rename-helper.is-warn,
+.ux-rename-counter.is-warn {
+    color: var(--warning-color);
+}
+
+.ux-rename-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 14px;
+}
+
+.ux-rename-preset {
+    border: 1px solid var(--surface-border);
+    background: var(--bg-color-secondary);
+    color: var(--text-color);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.ux-rename-preset:hover {
+    border-color: var(--primary-color);
+    color: var(--primary-color);
+}
+
+.ux-rename-preset.active {
+    background: var(--primary-soft);
+    border-color: var(--primary-color);
+    color: var(--primary-color);
+    font-weight: 600;
+}
+
+@media (max-width: 640px) {
+    .ux-conn-backdrop {
+        align-items: flex-end;
+        padding: 0;
+    }
+
+    .ux-conn-panel {
+        width: 100%;
+        border-radius: 24px 24px 0 0;
+        border-left: none;
+        border-right: none;
+        border-bottom: none;
+        padding: 14px 15px calc(14px + var(--safe-bottom));
+        max-height: calc(100vh - 16px);
+    }
+
+    .ux-share-qr-frame #qrImage {
+        width: 176px;
+        height: 176px;
+    }
+
+    .ux-share-slot {
+        width: 30px;
+        height: 36px;
+        font-size: 18px;
+    }
+}
