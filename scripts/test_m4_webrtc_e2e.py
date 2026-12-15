@@ -28,7 +28,7 @@ import urllib.request
 
 NOWIN = 0x08000000 if os.name == "nt" else 0
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED_VERSION = "v2.0.0"
+EXPECTED_VERSION = "v2.1.0"
 
 RESULTS = []
 

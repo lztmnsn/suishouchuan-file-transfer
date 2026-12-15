@@ -13,7 +13,7 @@
  *          Phase 2B-2B（15E-2）新增 scripts/opfs-worker.js、scripts/opfs-stream.js 与 scripts/opfs-bridge.js 预缓存
  */
 
-const CACHE_NAME = 'suishouchuan-v2.0.0';
+const CACHE_NAME = 'suishouchuan-v2.1.0';
 const urlsToCache = [
     './',
     'index.html',

@@ -92,6 +92,13 @@
     <div id="browserHint" class="browser-hint" hidden></div>
 
     <!-- 设备列表与智能空状态（必须保持相邻兄弟关系以命中 x-peers:not(:empty)+x-no-peers） -->
+    <!-- M7 大教室模式(>10设备)自动浮现搜索栏：严格位于 <x-peers> 之前以保护相邻选择器 x-peers + x-no-peers -->
+    <div id="v2RoomSearchBar" class="v2-room-search-bar" hidden role="search" aria-label="大教室设备搜索">
+        <span class="v2-search-icon" aria-hidden="true">&#128269;</span>
+        <input id="v2PeerSearchInput" type="search" placeholder="搜索设备昵称或型号…" autocomplete="off" spellcheck="false">
+        <span id="v2PeerSearchCount" class="v2-search-count">共 0 台设备</span>
+        <button id="v2PeerSearchClear" type="button" class="v2-search-clear" hidden>清空</button>
+    </div>
     <x-peers class="center"></x-peers>
     <x-no-peers id="emptyStateCard" class="ux-empty-card" data-empty-mode="lan">
         <div class="ux-empty-status" aria-live="polite">
@@ -358,7 +365,7 @@
                 本产品基于开源项目 Snapdrop（提交 f88d46e，2024-08-31）依 GPL-3.0 协议二次开发，
                 保留原项目版权与许可证，修改过的文件均附修改说明；源代码及修改说明遵循同协议开放。
             </div>
-            <div class="font-body2" id="appVersion">版本 v2.0.0</div>
+            <div class="font-body2" id="appVersion">版本 v2.1.0</div>
             <div class="row">
                 <a class="icon-button" target="_blank" href="https://github.com/RobinLinus/snapdrop" title="Snapdrop 原项目" rel="noreferrer">
                     <svg class="icon">

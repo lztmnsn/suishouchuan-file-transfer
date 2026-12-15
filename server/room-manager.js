@@ -28,6 +28,12 @@ class RoomManager {
         this._emptyRoomTimers = new Map(); // `${codeKey}` -> timer（意外断链后空口令房保留）
         this._cleanupTimer = setInterval(() => this.cleanup(), 60 * 1000);
         if (this._cleanupTimer.unref) this._cleanupTimer.unref();
+    
+        this._memberBroadcastTimers = new Map();
+        const rawDebounce = opts && opts.roomBroadcastDebounceMs;
+        this._broadcastDebounceMs = (rawDebounce !== undefined && Number.isFinite(Number(rawDebounce)) && Number(rawDebounce) >= 0)
+            ? Number(rawDebounce)
+            : 0;
     }
 
     /**
@@ -134,14 +140,10 @@ class RoomManager {
                         if (cur.peers.size === 1 && cur.expiresAt === null) {
                             cur.expiresAt = Date.now() + this._opts.roomTtlMs;
                         }
-                        this._broadcast(cur, {
-                            type: 'room-members',
-                            code: cur.code,
-                            memberCount: cur.peers.size,
-                            maxPeers: this._opts.maxRoomPeers,
-                            expiresAt: cur.expiresAt,
-                            serverNow: Date.now(),
-                        });
+                        if (cur.ownerPeerId === peer.id && !cur.peers.has(peer.id)) {
+                    this._electNextOwner(cur);
+                }
+                this._scheduleRoomMembersBroadcast(cur);
                         if (cur.peers.size === 0 && !this._hasPendingMemberGrace(prevCodeKey) &&
                             !this._emptyRoomTimers.has(prevCodeKey)) {
                             this.rooms.delete(prevCodeKey);
@@ -188,14 +190,10 @@ class RoomManager {
                 if (cur.peers.size === 1 && cur.expiresAt === null) {
                     cur.expiresAt = Date.now() + this._opts.roomTtlMs;
                 }
-                this._broadcast(cur, {
-                    type: 'room-members',
-                    code: cur.code,
-                    memberCount: cur.peers.size,
-                    maxPeers: this._opts.maxRoomPeers,
-                    expiresAt: cur.expiresAt,
-                    serverNow: Date.now(),
-                });
+                if (cur.ownerPeerId === peer.id && !cur.peers.has(peer.id)) {
+                    this._electNextOwner(cur);
+                }
+                this._scheduleRoomMembersBroadcast(cur);
                 if (cur.peers.size === 0 && !this._hasPendingMemberGrace(prevCodeKey) &&
                     !this._emptyRoomTimers.has(prevCodeKey)) {
                     this.rooms.delete(prevCodeKey);
@@ -262,6 +260,65 @@ class RoomManager {
      * 创建 6 位房间码房间，创建者自动进入。
      * 同一设备同一时刻只能有一个房间码房间（BR-01）。
      */
+    
+    // M7_LARGE_ROOM_HELPERS: 合法房号只读判断、房主顺延与 room-members 广播防抖
+    hasActiveCodeRoom(rawCode) {
+        const code = String(rawCode || '').trim().toUpperCase();
+        if (!CODE_PATTERN.test(code)) return false;
+        const room = this.rooms.get('code:' + code);
+        if (!room) return false;
+        if (room.expiresAt && room.expiresAt <= Date.now()) return false;
+        return true;
+    }
+
+    _electNextOwner(room) {
+        if (!room || room.type !== 'code') return null;
+        if (room.peers.size === 0) {
+            room.ownerPeerId = null;
+            return null;
+        }
+        const first = room.peers.keys().next();
+        room.ownerPeerId = first && !first.done ? first.value : null;
+        return room.ownerPeerId;
+    }
+
+    _cancelRoomMembersBroadcast(roomKey) {
+        const t = this._memberBroadcastTimers.get(roomKey);
+        if (t) {
+            clearTimeout(t);
+            this._memberBroadcastTimers.delete(roomKey);
+        }
+    }
+
+    _flushRoomMembersBroadcast(room) {
+        if (!room) return;
+        this._memberBroadcastTimers.delete(room.key);
+        if (this.rooms.get(room.key) !== room) return;
+        this._broadcast(room, {
+            type: 'room-members',
+            code: room.code,
+            memberCount: room.peers.size,
+            maxPeers: this._opts.maxRoomPeers,
+            expiresAt: room.expiresAt,
+            ownerPeerId: room.ownerPeerId || null,
+            serverNow: Date.now()
+        });
+    }
+
+    _scheduleRoomMembersBroadcast(room) {
+        if (!room || room.type !== 'code') return;
+        if (this._broadcastDebounceMs <= 0) {
+            this._flushRoomMembersBroadcast(room);
+            return;
+        }
+        if (this._memberBroadcastTimers.has(room.key)) return;
+        const timer = setTimeout(() => {
+            this._flushRoomMembersBroadcast(room);
+        }, this._broadcastDebounceMs);
+        if (timer.unref) timer.unref();
+        this._memberBroadcastTimers.set(room.key, timer);
+    }
+
     createCodeRoom(peer) {
         this.leaveCodeRoom(peer, 'switch', { skipLanReassign: true });
         let code = '';
@@ -281,6 +338,7 @@ class RoomManager {
             // 创建后 30 分钟内无人加入即作废；有人加入后改为随最后一人离开删除
             expiresAt: now + this._opts.roomTtlMs,
             peers: new Map(),
+            ownerPeerId: peer.id,
         };
         this.rooms.set(room.key, room);
         peer.codeKey = room.key;
@@ -294,6 +352,7 @@ class RoomManager {
             serverNow: now, /* M2_CREATE_SERVER_NOW */
             memberCount: 1,
             maxPeers: this._opts.maxRoomPeers,
+            ownerPeerId: room.ownerPeerId,
             peers: this.getVisiblePeers(peer),
         });
         return { ok: true, room, nameChanged: !!assigned.changed };
@@ -328,6 +387,7 @@ class RoomManager {
                 serverNow: Date.now(), /* M2_JOIN_SERVER_NOW */
                 memberCount: room.peers.size,
                 maxPeers: this._opts.maxRoomPeers,
+            ownerPeerId: room.ownerPeerId || null,
                 peers: this.getVisiblePeers(peer),
             });
             return { ok: true, room };
@@ -337,13 +397,15 @@ class RoomManager {
         peer.codeKey = room.key;
         const assigned = this.assignDisplayName(room, peer);
         room.peers.set(peer.id, peer);
+        if (!room.ownerPeerId) room.ownerPeerId = peer.id;
         if (room.peers.size >= 2) {
             room.expiresAt = null;
         } else if (room.expiresAt === null) {
             room.expiresAt = Date.now() + this._opts.roomTtlMs;
         }
 
-        this._broadcast(room, { type: 'peer-joined', peer: this._peerInfo(peer, 'code'), source: 'code' }, peer.id);
+        this._broadcast(room, { type: 'peer-joined', peer: this._peerInfo(peer, 'code'), source: 'code',
+            ownerPeerId: room.ownerPeerId || null }, peer.id);
         this._send(peer, {
             type: 'room-joined',
             code,
@@ -351,17 +413,11 @@ class RoomManager {
                 serverNow: Date.now(), /* M2_JOIN_SERVER_NOW */
             memberCount: room.peers.size,
             maxPeers: this._opts.maxRoomPeers,
+            ownerPeerId: room.ownerPeerId || null,
             peers: this.getVisiblePeers(peer),
         });
         // 成员数变化广播给房内所有人，保证创建者界面同步显示 2/8
-        this._broadcast(room, {
-            type: 'room-members',
-            code,
-            memberCount: room.peers.size,
-            maxPeers: this._opts.maxRoomPeers,
-            expiresAt: room.expiresAt,
-            serverNow: Date.now(),
-        });
+        this._scheduleRoomMembersBroadcast(room);
         this._onEvent('room-joined', { code });
         // 跨房同名顺延后，同网房内已认识本机的设备也要收到改名通知
         if (assigned.changed && peer.lanKey) {
@@ -389,19 +445,13 @@ class RoomManager {
         this._cancelGrace(room.key, peer.id);
         if (!this._hasPendingMemberGrace(room.key)) room.graceUntil = 0;
         room.peers.delete(peer.id);
+        if (room.ownerPeerId === peer.id) this._electNextOwner(room);
         /* M2_LEAVE_RESTORE_TTL */
         if (room.peers.size === 1 && room.expiresAt === null) {
             room.expiresAt = Date.now() + this._opts.roomTtlMs;
         }
         this._broadcast(room, { type: 'peer-left', peerId: peer.id }, peer.id);
-        this._broadcast(room, {
-            type: 'room-members',
-            code: room.code,
-            memberCount: room.peers.size,
-            maxPeers: this._opts.maxRoomPeers,
-            expiresAt: room.expiresAt,
-            serverNow: Date.now(),
-        });
+        this._scheduleRoomMembersBroadcast(room);
         if (room.peers.size === 0) {
             const explicitEmptyTtl = (opts && Number(opts.emptyRoomTtlMs) > 0) ? Number(opts.emptyRoomTtlMs) : 0;
             if (this._hasPendingMemberGrace(room.key)) {
@@ -414,7 +464,8 @@ class RoomManager {
             } else {
                 this._cancelEmptyRoomTimer(room.key);
                 room.emptyRetentionUntil = 0;
-                this.rooms.delete(room.key);
+                this._cancelRoomMembersBroadcast(room.key);
+            this.rooms.delete(room.key);
             }
         }
         // 退回同网房间时重算显示名：跨房同名顺延可能已改过本机名
@@ -560,12 +611,18 @@ class RoomManager {
         }
     }
 
-    _peerInfo(peer, source) {
+    _peerInfo(peer, source, room) {
+        let isOwner = false;
+        if (source === 'code') {
+            const targetRoom = room || (peer.codeKey ? this.rooms.get(peer.codeKey) : null);
+            isOwner = Boolean(targetRoom && targetRoom.ownerPeerId === peer.id);
+        }
         return {
             id: peer.id,
             name: peer.name,
             rtcSupported: peer.rtcSupported,
-            source,
+            source: source || 'lan',
+            isOwner
         };
     }
 
@@ -624,24 +681,27 @@ class RoomManager {
         this._graceTimers.clear();
         for (const timer of this._emptyRoomTimers.values()) clearTimeout(timer);
         this._emptyRoomTimers.clear();
+    
+        for (const t of this._memberBroadcastTimers.values()) clearTimeout(t);
+        this._memberBroadcastTimers.clear();
     }
 
     getRoomStatus(rawCode) {
         const now = Date.now();
         const code = String(rawCode || '').trim().toUpperCase();
         if (!CODE_PATTERN.test(code)) {
-            return { exists: false, code, peerCount: 0, expiresAt: null, serverNow: now, invalid: true };
+            return { exists: false, code, peerCount: 0, expiresAt: null, maxPeers: this._opts.maxRoomPeers, ownerPeerId: null, serverNow: now, invalid: true };
         }
         const room = this.rooms.get('code:' + code);
         if (!room) {
-            return { exists: false, code, peerCount: 0, expiresAt: null, serverNow: now };
+            return { exists: false, code, peerCount: 0, expiresAt: null, maxPeers: this._opts.maxRoomPeers, ownerPeerId: null, serverNow: now };
         }
         const retentionUntil = room.emptyRetentionUntil > 0 ? room.emptyRetentionUntil : null;
         if (room.peers.size === 0 && retentionUntil && now >= retentionUntil) {
-            return { exists: false, code, peerCount: 0, expiresAt: null, serverNow: now };
+            return { exists: false, code, peerCount: 0, expiresAt: null, maxPeers: this._opts.maxRoomPeers, ownerPeerId: null, serverNow: now };
         }
         if (room.peers.size > 0 && room.expiresAt !== null && now >= room.expiresAt) {
-            return { exists: false, code, peerCount: 0, expiresAt: null, serverNow: now };
+            return { exists: false, code, peerCount: 0, expiresAt: null, maxPeers: this._opts.maxRoomPeers, ownerPeerId: null, serverNow: now };
         }
         const effectiveExpires = room.peers.size === 0 ? (retentionUntil || room.expiresAt) : room.expiresAt;
         return {
@@ -649,7 +709,7 @@ class RoomManager {
             code: room.code || code,
             peerCount: room.peers.size,
             expiresAt: effectiveExpires !== undefined ? effectiveExpires : null,
-            serverNow: now,
+            maxPeers: this._opts.maxRoomPeers, ownerPeerId: room.ownerPeerId || null, serverNow: now,
         };
     }
 }

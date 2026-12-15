@@ -120,11 +120,12 @@ class SuishouchuanServer {
         this._connLimiter = new SlidingWindowLimiter(config.maxConcurrentPerIp, 60 * 1000);
         this._roomCreateLimiter = new SlidingWindowLimiter(config.roomCreatePerMin, 60 * 1000);
         this._joinLimiter = new SlidingWindowLimiter(config.joinAttemptPerMin, 60 * 1000);
-        this._roomStatusLimiter = new SlidingWindowLimiter(config.roomStatusRatePerMin || 60, 60 * 1000);
+        this._validJoinLimiter = new SlidingWindowLimiter(config.joinSuccessRatePerMin || 150, 60 * 1000);
+        this._roomStatusLimiter = new SlidingWindowLimiter(config.roomStatusRatePerMin || 180, 60 * 1000);
         this._joinCooldown = new Map(); // ip -> until ts
         this._msgLimiter = new SlidingWindowLimiter(config.msgRatePerSec, 1000);
 
-        this._rooms = new RoomManager(config, {
+        this._rooms = new RoomManager({ ...config, roomBroadcastDebounceMs: config.roomBroadcastDebounceMs }, {
             send: (peer, message) => this._send(peer, message),
             onEvent: (name) => {
                 if (name === 'room-created') METRICS.inc('roomsCreated');
@@ -146,6 +147,7 @@ class SuishouchuanServer {
             this._connLimiter.gc();
             this._roomCreateLimiter.gc();
             this._joinLimiter.gc();
+            this._validJoinLimiter.gc();
             this._roomStatusLimiter.gc();
             this._msgLimiter.gc();
             this._joinCooldown.forEach((until, ip) => {
@@ -551,23 +553,52 @@ class SuishouchuanServer {
     }
 
     _joinRoom(peer, code) {
-        const cooldown = this._joinCooldown.get(peer.ip);
-        if (cooldown && Date.now() < cooldown) {
-            this._send(peer, { type: 'room-error', code: 'RATE_LIMITED', retryAfter: Math.ceil((cooldown - Date.now()) / 1000) });
+        // M7_PRECISION_JOIN_LIMITER: 合法存在房间走宽松频控，仅不存在房号(ROOM_NOT_FOUND)计入防猜码 5 分钟冷却
+        const now = Date.now();
+        const cooldownUntil = this._joinCooldown.get(peer.ip);
+        if (cooldownUntil && cooldownUntil > now) {
+            const retryAfter = Math.ceil((cooldownUntil - now) / 1000);
+            this._send(peer, { type: 'room-error', code: 'RATE_LIMITED', retryAfter });
             return;
         }
-        const attempt = this._joinLimiter.allow(peer.ip);
-        if (!attempt.ok) {
-            this._joinCooldown.set(peer.ip, Date.now() + config.joinCooldownMs);
+        if (cooldownUntil && cooldownUntil <= now) {
+            this._joinCooldown.delete(peer.ip);
+        }
+
+        const roomExists = typeof this._rooms.hasActiveCodeRoom === 'function'
+            && this._rooms.hasActiveCodeRoom(code);
+
+        if (roomExists) {
+            const vr = this._validJoinLimiter.allow(peer.ip, now);
+            if (!vr.ok) {
+                METRICS.inc('blockedRateLimit');
+                this._send(peer, { type: 'room-error', code: 'RATE_LIMITED', retryAfter: vr.retryAfterSec });
+                return;
+            }
+            const res = this._rooms.joinCodeRoom(peer, code);
+            if (!res.ok) {
+                this._send(peer, { type: 'room-error', code: res.error });
+                METRICS.log('warn', 'room-join-failed', { code: res.error });
+            } else if (res.nameChanged) {
+                this._sendDisplayName(peer);
+            }
+            return;
+        }
+
+        const failCheck = this._joinLimiter.allow(peer.ip, now);
+        if (!failCheck.ok) {
+            const until = now + config.joinCooldownMs;
+            this._joinCooldown.set(peer.ip, until);
             METRICS.inc('blockedRateLimit');
-            this._send(peer, { type: 'room-error', code: 'RATE_LIMITED', retryAfter: config.joinCooldownMs / 1000 });
+            const retryAfter = Math.ceil(config.joinCooldownMs / 1000);
+            this._send(peer, { type: 'room-error', code: 'RATE_LIMITED', retryAfter });
             return;
         }
-        const result = this._rooms.joinCodeRoom(peer, code);
-        if (!result.ok) {
-            this._send(peer, { type: 'room-error', code: result.error });
-            METRICS.log('warn', 'room-join-failed', { code: result.error });
-        } else if (result.nameChanged) {
+        const res = this._rooms.joinCodeRoom(peer, code);
+        if (!res.ok) {
+            this._send(peer, { type: 'room-error', code: res.error });
+            METRICS.log('warn', 'room-join-failed', { code: res.error });
+        } else if (res.nameChanged) {
             this._sendDisplayName(peer);
         }
     }

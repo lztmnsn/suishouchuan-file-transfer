@@ -3,9 +3,9 @@
 
 用法: python -I -X utf8 scripts/test_m2_playwright.py [--out-dir <截图落盘目录>] [--port <临时端口>]
 约束:
-  * 仅访问本地 http://127.0.0.1:<port>，严禁访问任何外网或 Google / AI Studio 页面（遵守 local-isolation-policy）。
+  * 仅访问本地 http://127.0.0.1:<port>，严禁访问任何外网或 Google / AI Studio 页面（仅访问本机回环地址）。
   * 清空 HTTP(S)_PROXY 并设 NO_PROXY=127.0.0.1,localhost,::1。
-  * 启动的临时 Node 测试服只按自启 PID 树精准回收（taskkill /PID <pid> /T /F，遵守 local-isolation-policy）。
+  * 启动的临时 Node 测试服只按自启 PID 树精准回收（taskkill /PID <pid> /T /F，遵守 RL-11）。
   * 仓内零硬编码 Windows 绝对盘符路径，全部相对脚本位置与环境变量动态解析。
 """
 import argparse
@@ -389,7 +389,152 @@ def run_browser_checks(base_url, chrome_exe, out_dir):
                 json.dumps({"probe": m3_probe, "errors": m3_errors, "shot": m3_shot.name}, ensure_ascii=False),
             )
         finally:
+            run_m7_large_room_checks(browser, base_url, out_dir, RESULTS)
             browser.close()
+
+
+
+
+def run_m7_large_room_checks(browser, base_url, out_dir, results):
+    """M7 大教室 UI 门禁：8台(<=10原样) / 15台(>10激活+房主置顶) / 80台(桌面+手机搜索过滤+无backdrop-filter+可滚动) / 退回5台。"""
+    def make_peers_script(count, owner_idx):
+        return f"""(() => {{
+            const peers = [];
+            for (let i = 0; i < {count}; i++) {{
+                const isOwner = (i === {owner_idx});
+                peers.push({{
+                    id: isOwner ? 'teacher-owner-01' : ('student-' + String(i + 1).padStart(3, '0')),
+                    name: {{
+                        displayName: isOwner ? '林老师电脑' : ('同学手机-' + String(i + 1).padStart(2, '0')),
+                        deviceName: isOwner ? 'Windows Edge' : 'Android Chrome',
+                        model: isOwner ? 'PC' : 'Phone',
+                        os: isOwner ? 'Windows' : 'Android',
+                        browser: 'Chrome'
+                    }},
+                    rtcSupported: true,
+                    source: 'code',
+                    isOwner
+                }});
+            }}
+            window.dispatchEvent(new CustomEvent('room-joined', {{
+                detail: {{
+                    code: 'CLASS7',
+                    memberCount: peers.length + 1,
+                    maxPeers: 100,
+                    ownerPeerId: 'teacher-owner-01',
+                    expiresAt: null,
+                    serverNow: Date.now()
+                }}
+            }}));
+            window.dispatchEvent(new CustomEvent('room-peers-sync', {{ detail: peers }}));
+            return peers.length;
+        }})()"""
+
+    for tag, vp, shot_name in [
+        ("desktop", {"width": 1280, "height": 800}, "m7_desktop_80peers.png"),
+        ("mobile", {"width": 390, "height": 844}, "m7_mobile_80peers.png"),
+    ]:
+        ctx = browser.new_context(viewport=vp)
+        page = ctx.new_page()
+        errs = []
+        page.on("console", lambda m: errs.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+        page.on("pageerror", lambda e: errs.append(f"pageerror: {e}"))
+        try:
+            page.goto(base_url, wait_until="domcontentloaded", timeout=15000)
+            page.wait_for_function("() => Boolean(window.roomController && document.getElementById('v2RoomSearchBar'))", timeout=10000)
+
+            # 1) 8 peers (<=10) -> standard v2.0.0 mode, search bar hidden
+            page.evaluate(make_peers_script(8, 3))
+            page.wait_for_timeout(150)
+            st8 = page.evaluate("""() => ({
+                large: document.body.classList.contains('v2-large-room'),
+                searchHidden: document.getElementById('v2RoomSearchBar').hidden,
+                count: document.querySelectorAll('x-peer').length
+            })""")
+            assert st8["count"] == 8 and (not st8["large"]) and st8["searchHidden"], f"{tag} 8-peer state bad: {st8}"
+
+            # 2) 15 peers (>10, owner at index 10) -> large room active, owner pinned first with badge
+            page.evaluate(make_peers_script(15, 10))
+            page.wait_for_timeout(150)
+            st15 = page.evaluate("""() => {
+                const container = document.querySelector('x-peers');
+                const first = container.firstElementChild;
+                const badge = first ? first.querySelector('.v2-owner-badge') : null;
+                const badgeDisp = badge ? getComputedStyle(badge).display : 'none';
+                const label = first ? first.querySelector('label') : null;
+                const bfCard = first ? (getComputedStyle(first).backdropFilter || 'none') : 'none';
+                const bfLabel = label ? (getComputedStyle(label).backdropFilter || 'none') : 'none';
+                const roomText = (document.getElementById('roomStatus') || {}).textContent || '';
+                return {
+                    large: document.body.classList.contains('v2-large-room'),
+                    searchHidden: document.getElementById('v2RoomSearchBar').hidden,
+                    firstId: first ? first.id : '',
+                    badgeDisp,
+                    badgeText: badge ? badge.textContent.trim() : '',
+                    bfCard,
+                    bfLabel,
+                    roomText
+                };
+            }""")
+            assert st15["large"] and (not st15["searchHidden"]), f"{tag} 15-peer large mode failed: {st15}"
+            assert st15["firstId"] == "teacher-owner-01", f"{tag} owner not pinned first: {st15}"
+            assert st15["badgeDisp"] != "none" and st15["badgeText"] == "房主", f"{tag} owner badge bad: {st15}"
+            assert st15["bfCard"] == "none" and st15["bfLabel"] == "none", f"{tag} GPU backdrop-filter leak: {st15}"
+            assert "/100" in st15["roomText"], f"{tag} room capacity /100 missing: {st15}"
+
+            # 3) 80 peers -> scrollability, search filter, clear, screenshot
+            page.evaluate(make_peers_script(80, 42))
+            page.wait_for_timeout(200)
+            page.screenshot(path=str(out_dir / shot_name), full_page=False)
+
+            st80 = page.evaluate("""() => ({
+                total: document.querySelectorAll('x-peer').length,
+                overflowY: getComputedStyle(document.body).overflowY,
+                scrollHeight: document.documentElement.scrollHeight,
+                innerHeight: window.innerHeight,
+                firstId: document.querySelector('x-peers').firstElementChild.id
+            })""")
+            assert st80["total"] == 80 and st80["firstId"] == "teacher-owner-01", f"{tag} 80-peer bad: {st80}"
+            assert st80["overflowY"] != "hidden" and st80["scrollHeight"] > st80["innerHeight"], f"{tag} 80-peer not scrollable: {st80}"
+
+            # Search filter -> match '林老师'
+            page.fill("#v2PeerSearchInput", "林老师")
+            page.wait_for_timeout(120)
+            st_flt = page.evaluate("""() => {
+                const visible = Array.from(document.querySelectorAll('x-peer'))
+                    .filter(el => getComputedStyle(el).display !== 'none');
+                return {
+                    visibleIds: visible.map(e => e.id),
+                    countText: document.getElementById('v2PeerSearchCount').textContent.trim(),
+                    clearHidden: document.getElementById('v2PeerSearchClear').hidden
+                };
+            }""")
+            assert st_flt["visibleIds"] == ["teacher-owner-01"], f"{tag} search filter bad: {st_flt}"
+            assert "1 / 80" in st_flt["countText"] and (not st_flt["clearHidden"]), f"{tag} search count bad: {st_flt}"
+
+            # Click clear -> all 80 restored
+            page.click("#v2PeerSearchClear")
+            page.wait_for_timeout(120)
+            vis_after_clear = page.evaluate("""() => Array.from(document.querySelectorAll('x-peer'))
+                .filter(el => getComputedStyle(el).display !== 'none').length""")
+            assert vis_after_clear == 80, f"{tag} clear failed, visible={vis_after_clear}"
+
+            # 4) Drop back to 5 peers (<=10) -> smoothly exits large-room mode
+            page.evaluate(make_peers_script(5, 0))
+            page.wait_for_timeout(120)
+            st5 = page.evaluate("""() => ({
+                large: document.body.classList.contains('v2-large-room'),
+                searchHidden: document.getElementById('v2RoomSearchBar').hidden,
+                count: document.querySelectorAll('x-peer').length
+            })""")
+            assert st5["count"] == 5 and (not st5["large"]) and st5["searchHidden"], f"{tag} return to <=10 failed: {st5}"
+            assert len(errs) == 0, f"{tag} console/page errors: {errs}"
+
+            results.append({"id": f"m7_large_room_ui_{tag}", "status": "PASS", "detail": f"8/15/80/5 OK, shot={shot_name}"})
+        except Exception as exc:  # noqa: BLE001
+            results.append({"id": f"m7_large_room_ui_{tag}", "status": "FAIL", "detail": str(exc)})
+        finally:
+            ctx.close()
 
 
 def main():

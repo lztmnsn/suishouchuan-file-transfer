@@ -33,6 +33,13 @@ function intEnv(name, fallback) {
     return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
+function nonNegIntEnv(name, fallback) {
+    const raw = process.env[name];
+    if (raw === undefined || raw === '') return fallback;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
 module.exports = {
     port: intEnv('PORT', 3000),
     domain: process.env.DOMAIN || 'localhost',
@@ -40,7 +47,7 @@ module.exports = {
     hmacSecret: process.env.HMAC_SECRET || 'dev-hmac-secret-change-me',
     turnSecret: process.env.TURN_SECRET || 'dev-turn-secret-change-me',
     metricsToken: process.env.METRICS_TOKEN || 'dev-metrics-token',
-    version: process.env.APP_VERSION || 'v2.0.0',
+    version: process.env.APP_VERSION || 'v2.1.0',
 
     // TURN 传输层策略（Phase 2B）：默认 tls-first（保留 STUN 直连，中继优先 turns:5349），
     // 可经 TURN_TRANSPORT_POLICY=all|tls-first|tcp-only|udp-only 热切换
@@ -48,8 +55,8 @@ module.exports = {
 
     // 房间与连接参数（对应需求文档 FR-09 至 FR-11、BR-05）
     roomTtlMs: intEnv('ROOM_TTL_MS', 30 * 60 * 1000),
-    maxRoomPeers: intEnv('MAX_ROOM_PEERS', 8),
-    lanRoomMaxPeers: intEnv('LAN_ROOM_MAX_PEERS', 64),
+    maxRoomPeers: intEnv('MAX_ROOM_PEERS', 100),
+    lanRoomMaxPeers: intEnv('LAN_ROOM_MAX_PEERS', 120),
 
     // 心跳：每 25 秒双层 ping（协议层 + 应用层 JSON），连续 3 周期无响应（75-100 秒）才判定离线，
     // 覆盖移动端选大文件切后台与 4G 弱网抖动；测试可用 HEARTBEAT_MS / HEARTBEAT_MAX_MISS 覆盖
@@ -61,14 +68,16 @@ module.exports = {
     peerDisconnectGraceMs: intEnv('PEER_DISCONNECT_GRACE_MS', 15000),
     emptyCodeRoomTtlMs: intEnv('EMPTY_CODE_ROOM_TTL_MS', 120000),
     emptyRoomExplicitGraceMs: Number(process.env.EMPTY_ROOM_EXPLICIT_GRACE_MS || 20000),
-    roomStatusRatePerMin: Number(process.env.ROOM_STATUS_RATE_PER_MIN || 60),
+    roomStatusRatePerMin: Number(process.env.ROOM_STATUS_RATE_PER_MIN || 180),
 
     // 限流参数（对应 BR-05，可用环境变量调整）
-    maxConcurrentPerIp: intEnv('MAX_CONCURRENT_PER_IP', 20),
+    maxConcurrentPerIp: intEnv('MAX_CONCURRENT_PER_IP', 150),
     roomCreatePerMin: intEnv('ROOM_CREATE_PER_MIN', 5),
     msgRatePerSec: intEnv('MSG_RATE_PER_SEC', 30),
     joinAttemptPerMin: intEnv('JOIN_ATTEMPT_PER_MIN', 10),
     joinCooldownMs: intEnv('JOIN_COOLDOWN_MS', 5 * 60 * 1000),
+    joinSuccessRatePerMin: intEnv('JOIN_SUCCESS_RATE_PER_MIN', 150),
+    roomBroadcastDebounceMs: nonNegIntEnv('ROOM_BROADCAST_DEBOUNCE_MS', 150),
 
     // 运行看板统计落盘
     statsFile: process.env.STATS_FILE || '/var/lib/suishouchuan/stats.json',

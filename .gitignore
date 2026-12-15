@@ -1,28 +1,15 @@
-# Dependencies & runtime state
 node_modules/
 server/node_modules/
 server/data/
-
-# Secrets & certificates
 .env
 .env.*
 *.key
 *.pem
-*.p12
-*.pfx
-id_ed25519*
-id_rsa*
-
-# Local archives, logs & temporary artifacts
+__pycache__/
+*.pyc
 docs_archive/
 evidence/
 deliverables/
-work/
 out/
-*.log
-*.bak
-*.bak-*
-__pycache__/
-*.pyc
 .DS_Store
 Thumbs.db

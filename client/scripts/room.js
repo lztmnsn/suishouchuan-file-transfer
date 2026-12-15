@@ -86,7 +86,8 @@ class RoomController {
         this._code = null;
         this._expiresAt = null;
         this._memberCount = 0;
-        this._maxPeers = 8;
+        this._maxPeers = 100;
+        this._ownerPeerId = null;
         this._countdownTimer = null;
         this._pendingRejoinCode = null;
 
@@ -329,7 +330,9 @@ class RoomController {
         this._code = data.code;
         this._expiresAt = data.expiresAt;
         this._memberCount = data.memberCount || 1;
-        this._maxPeers = data.maxPeers || 8;
+        this._maxPeers = data.maxPeers || 100;
+        this._ownerPeerId = data.ownerPeerId || null;
+        Events.fire('room-owner-changed', { ownerPeerId: this._ownerPeerId, code: this._code });
         this._pendingRejoinCode = null;
         // UI-055/056：进入口令房即写入 30 分钟有效的“上次房间”，并收起重进横幅
         saveLastRoom(data.code);
@@ -344,6 +347,11 @@ class RoomController {
      * 房内成员数变化：由服务端在有人加入/离开时广播。
      */
     _onRoomMembers(data) {
+        if (data && typeof data.maxPeers === 'number' && data.maxPeers > 0) this._maxPeers = data.maxPeers;
+        if (data && Object.prototype.hasOwnProperty.call(data, 'ownerPeerId')) {
+            this._ownerPeerId = data.ownerPeerId || null;
+            Events.fire('room-owner-changed', { ownerPeerId: this._ownerPeerId, code: this._code });
+        }
         /* M2_MEMBERS_EXPIRES */
         if (!this._code || !data || data.code !== this._code) return;
         this._memberCount = data.memberCount || this._memberCount;
@@ -359,6 +367,8 @@ class RoomController {
     }
 
     _onRoomLeft(data) {
+        this._ownerPeerId = null;
+        Events.fire('room-owner-changed', { ownerPeerId: null, code: null });
         this._code = null;
         this._expiresAt = null;
         this._clearCountdown();
@@ -383,7 +393,7 @@ class RoomController {
 
         const messages = {
             ROOM_NOT_FOUND: '房间码不存在或已过期',
-            ROOM_FULL: '房间已满，最多 8 台设备',
+            ROOM_FULL: '房间已满，最多 ' + (this._maxPeers || 100) + ' 台设备',
             RATE_LIMITED: '尝试过于频繁，请稍后再试',
             CODE_EXHAUSTED: '系统繁忙，请稍后再试',
         };

@@ -1,46 +1,39 @@
-listening-ip=<REDACTED_IN_REPO>
-relay-ip=177.201.224.153
+# coturn v2.1.0 百人大教室高并发中继配置模板（脱敏）
+# 注意：修改线上 max-port=49999 前，必须先在云厂商安全组入站放通 UDP 49160-49999！
+listening-ip=YOUR_VPS_PUBLIC_IP
+relay-ip=YOUR_VPS_PUBLIC_IP
 listening-port=3478
 tls-listening-port=5349
 
+# 与云防火墙安全组放通范围一致（840 个中继端口，支撑 100~300 并发中继分配）
 min-port=49160
-max-port=49200
+max-port=49999
 
 use-auth-secret
-static-auth-secret=<REDACTED_IN_REPO>
-realm=177-201-224-153.sslip.io
+static-auth-secret=REPLACE_WITH_YOUR_TURN_SECRET
+realm=YOUR_DOMAIN_NAME
+cert=/etc/letsencrypt/live/YOUR_DOMAIN_NAME/fullchain.pem
+pkey=/etc/letsencrypt/live/YOUR_DOMAIN_NAME/privkey.pem
 fingerprint
 stale-nonce=600
-
-cert=/etc/coturn/certs/fullchain.pem
-pkey=/etc/coturn/certs/privkey.pem
 no-tlsv1
 no-tlsv1_1
-no-cli
 
-user-quota=12
-total-quota=36
+# 教室场景配额：老师单端(同 expiry:peerId)共享 user-quota，配合前端 100s 空闲回收与 600s 分配寿命兜底
+user-quota=100
+total-quota=300
 max-allocate-lifetime=600
-max-bps=2000000
-bps-capacity=72000000
 
+# 1C VPS 带宽护栏（字节/秒，输入输出分计：单路 ~2MB/s，总容量 100MB/s）
+max-bps=2000000
+bps-capacity=100000000
+
+# 防 SSRF 内网探测
 no-loopback-peers
 no-multicast-peers
-denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=10.0.0.0-10.255.255.255
-denied-peer-ip=100.64.0.0-100.127.255.255
-denied-peer-ip=127.0.0.0-127.255.255.255
-denied-peer-ip=169.254.0.0-169.254.255.255
 denied-peer-ip=172.16.0.0-172.31.255.255
-denied-peer-ip=192.0.0.0-192.0.0.255
-denied-peer-ip=192.0.2.0-192.0.2.255
 denied-peer-ip=192.168.0.0-192.168.255.255
-denied-peer-ip=198.18.0.0-198.19.255.255
-denied-peer-ip=224.0.0.0-255.255.255.255
-denied-peer-ip=::1
-denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
-denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
-
-syslog
-simple-log
-verbose
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255

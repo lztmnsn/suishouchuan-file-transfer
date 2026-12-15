@@ -152,9 +152,12 @@ async function runTests() {
         const checklist = readText('docs/v2.0.0-release-checklist.md');
         const manual = readText('docs/随手传核心底层原理与答辩应答手册.md');
 
-        assert(cfg.includes("'v2.0.0'"), 'server/config.js version must be v2.0.0');
-        assert(html.includes('版本 v2.0.0'), 'client/index.html version must be v2.0.0');
-        assert(sw.includes("suishouchuan-v2.0.0'"), 'client/service-worker.js CACHE_NAME must be suishouchuan-v2.0.0');
+        // M7_DYNAMIC_VER_CHECK: 动态提取 server/config.js 的 v2.x.x 版本并校验三处同源
+        const verM = cfg.match(/['"](v2\.\d+\.\d+(?:-[a-z0-9.]+)?)['"]/);
+        assert(verM, 'server/config.js must declare v2.x.x version');
+        const curVer = verM[1];
+        assert(html.includes('版本 ' + curVer), 'index.html version must match ' + curVer);
+        assert(sw.includes('suishouchuan-' + curVer), 'service-worker CACHE_NAME must match ' + curVer);
         assert(changelog.includes('## v2.0.0'), 'CHANGELOG must include v2.0.0');
         assert(checklist.includes('v1.1.0-freeze'), 'release checklist must include rollback to v1.1.0-freeze');
         assert(manual.includes('V2.0 架构演进与老师实测 5 大痛点源码级闭环'), 'defense manual must include V2.0 closure section');

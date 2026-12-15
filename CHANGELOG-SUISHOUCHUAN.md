@@ -10,6 +10,21 @@
   按报告附录 B 的代码行数（服务端 245 非空行、客户端三脚本 1031 非空行）核对，
   与 f88d46e 完全一致，故以 f88d46e 作为实际基线。
 
+## v2.1.0（2026-12-15）· 百人大教室高并发架构、中继抗压与大房间 UI 升级
+
+- **百人展示 / 数百人弹性扩容与精准防误封限流**：
+  - 口令房默认上限由 `8` 升至 `100`（`MAX_ROOM_PEERS=100`，弹性支持环境变量扩至 `300~500` 人稳定在线），同步放宽 `LAN_ROOM_MAX_PEERS=120`、`MAX_CONCURRENT_PER_IP=150`、`ROOM_STATUS_RATE_PER_MIN=180`。
+  - 拆分入房限流器：扫描合法存在房间走 `JOIN_SUCCESS_RATE_PER_MIN=150` 宽松频控（永不触发 5 分钟冷却），仅不存在房号（`ROOM_NOT_FOUND`）计入 `10 次/分` 防猜码爆破冷却，消除校园网/运营商 CGNAT 百人同秒扫码误封。
+  - 落地房主身份模型（`ownerPeerId` / `isOwner`）：建房者为初始房主、宽限期内断线重连保权、显式离开或超时自动顺延给最早存活成员。
+  - 引入 `room-members` 广播防抖（默认 `ROOM_BROADCAST_DEBOUNCE_MS=150`，支持设为 `0` 精确单测），消除百人涌入 `O(N^2)` 广播毛刺。
+- **校园网 × 4G/5G 中继抗压与前端 `RTCPeerConnection` 资源治理**：
+  - `>10` 台设备大房间入房启用延迟建壳（初始 `RTCPeerConnection` 数为 `0`，免疫 Chromium 500 上限与 iOS Safari 文件描述符限制）。
+  - 传输彻底结束连续空闲 `100s` 后温和关闭底层 `RTCPeerConnection` 与 `DataChannel`（主动发送 TURN `Refresh(LIFETIME=0)` 释放 `coturn` allocation），保留在线卡片与断点保护，下次发送/收信秒级按需重建。
+  - 统一 `deploy/turnserver.conf` 与示例模板为百人教室配置（`user-quota=100`、`total-quota=300`、`49160-49999`、`max-allocate-lifetime=600`）。
+- **大教室极简自适应 UI（严格阈值 `> 10`）**：
+  - 设备数 `<= 10` 100% 保留 `v2.0.0` AirDrop 居中极简观感；`> 10` 自动展开顶部单行搜索过滤栏、房主固定置顶与「房主」徽标、可滚动紧凑多列网格，并显式禁用卡片 `backdrop-filter` 避免移动端 GPU 掉帧。
+- **门禁与测试升级**：新增 `tests/test-m7-large-room-unit.js`（含 300 人真实并发压测与 RSS < 200MB 断言）及 Playwright 8/15/80 台大教室桌面/移动端验收门禁。
+
 ## v2.0.0（2026-12-15）
 
 ### 核心升级（Milestone 1–4 完整收官）

@@ -363,7 +363,7 @@
         const cleanCode = String(src.code || '').trim().toUpperCase();
         const maxPeers = (typeof src.maxPeers === 'number' && Number.isFinite(src.maxPeers) && src.maxPeers > 0)
             ? Math.floor(src.maxPeers)
-            : 8;
+            : 100;
 
         if (!ROOM_CODE_STRICT_RE.test(cleanCode)) {
             return {

@@ -39,6 +39,32 @@ class PeersUI {
         Events.on('file-progress', e => this._onFileProgress(e.detail));
         Events.on('connection-path', e => this._onConnectionPath(e.detail));
         Events.on('paste', e => this._onPaste(e));
+    
+        // M7_LARGE_ROOM_UI: 超过 10 台设备自动激活大教室模式（房主置顶+搜索过滤+紧凑网格）
+        this._ownerPeerId = null;
+        this._searchQuery = '';
+        this._largeRoomThreshold = 10;
+        Events.on('room-owner-changed', e => {
+            this._ownerPeerId = e.detail ? (e.detail.ownerPeerId || null) : null;
+            this._syncLargeRoomUi();
+        });
+        Events.on('room-joined', e => {
+            if (e.detail && Object.prototype.hasOwnProperty.call(e.detail, 'ownerPeerId')) {
+                this._ownerPeerId = e.detail.ownerPeerId || null;
+                this._syncLargeRoomUi();
+            }
+        });
+        Events.on('room-members', e => {
+            if (e.detail && Object.prototype.hasOwnProperty.call(e.detail, 'ownerPeerId')) {
+                this._ownerPeerId = e.detail.ownerPeerId || null;
+                this._syncLargeRoomUi();
+            }
+        });
+        Events.on('room-left', () => {
+            this._ownerPeerId = null;
+            this._syncLargeRoomUi();
+        });
+        this._bindLargeRoomSearch();
     }
 
     _onPeerJoined(peer) {
@@ -46,11 +72,20 @@ class PeersUI {
         const peerUI = new PeerUI(peer);
         $$('x-peers').appendChild(peerUI.$el);
         // 背景波浪动画保持连续（用户 12-02：连上设备后动效不要停）
+    
+        if (peer && peer.isOwner) this._ownerPeerId = peer.id;
+        this._syncLargeRoomUi();
     }
 
     _onPeers(peers) {
         this._clearPeers();
         peers.forEach(peer => this._onPeerJoined(peer));
+    
+        if (Array.isArray(peers)) {
+            const ownerObj = peers.find(p => p && p.isOwner);
+            if (ownerObj) this._ownerPeerId = ownerObj.id;
+        }
+        this._syncLargeRoomUi();
     }
 
     /**
@@ -63,6 +98,12 @@ class PeersUI {
             if (!nextIds.has(el.id)) el.remove();
         });
         peers.forEach(peer => this._onPeerJoined(peer));
+    
+        if (Array.isArray(peers)) {
+            const ownerObj = peers.find(p => p && p.isOwner);
+            if (ownerObj) this._ownerPeerId = ownerObj.id;
+        }
+        this._syncLargeRoomUi();
     }
 
     /**
@@ -83,6 +124,8 @@ class PeersUI {
         const $peer = $(peerId);
         if (!$peer) return;
         $peer.remove();
+    
+        this._syncLargeRoomUi();
     }
 
     /**
@@ -99,6 +142,8 @@ class PeersUI {
             $peer.ui._peer.name.displayName = data.name.displayName || '';
             if (data.name.deviceName) $peer.ui._peer.name.deviceName = data.name.deviceName;
         }
+    
+        this._syncLargeRoomUi();
     }
 
     _onFileProgress(progress) {
@@ -132,6 +177,88 @@ class PeersUI {
             Events.fire('notify-user', '当前有多台设备，请先点选要发送到的设备');
         }
     }
+
+    _bindLargeRoomSearch() {
+        const input = document.getElementById('v2PeerSearchInput');
+        const clearBtn = document.getElementById('v2PeerSearchClear');
+        if (input && !input._m7Bound) {
+            input._m7Bound = true;
+            input.addEventListener('input', () => {
+                this._searchQuery = String(input.value || '').trim().toLowerCase();
+                this._syncLargeRoomUi();
+            });
+        }
+        if (clearBtn && !clearBtn._m7Bound) {
+            clearBtn._m7Bound = true;
+            clearBtn.addEventListener('click', () => {
+                this._searchQuery = '';
+                if (input) {
+                    input.value = '';
+                    input.focus();
+                }
+                this._syncLargeRoomUi();
+            });
+        }
+    }
+
+    _syncLargeRoomUi() {
+        const container = $$('x-peers');
+        if (!container) return;
+        const nodes = Array.from(container.querySelectorAll('x-peer'));
+        const total = nodes.length;
+        const isLarge = total > this._largeRoomThreshold;
+        document.body.classList.toggle('v2-large-room', isLarge);
+
+        const searchBar = document.getElementById('v2RoomSearchBar');
+        const input = document.getElementById('v2PeerSearchInput');
+        const countEl = document.getElementById('v2PeerSearchCount');
+        const clearBtn = document.getElementById('v2PeerSearchClear');
+
+        if (searchBar) searchBar.hidden = !isLarge;
+        if (!isLarge && this._searchQuery) {
+            this._searchQuery = '';
+            if (input) input.value = '';
+        }
+
+        let ownerNode = null;
+        let matched = 0;
+        const q = isLarge ? this._searchQuery : '';
+
+        nodes.forEach(el => {
+            const isOwner = Boolean(this._ownerPeerId && el.id === this._ownerPeerId);
+            el.dataset.isOwner = isOwner ? 'true' : 'false';
+            el.classList.toggle('v2-peer-owner', isOwner);
+            if (isOwner) ownerNode = el;
+
+            if (!q) {
+                el.classList.remove('v2-peer-filtered-out');
+                matched++;
+            } else {
+                const nameEl = el.querySelector('.name');
+                const devEl = el.querySelector('.device-name');
+                const hay = (
+                    (nameEl ? nameEl.textContent : '') + ' ' +
+                    (devEl ? devEl.textContent : '') + ' ' +
+                    ((el.dataset && el.dataset.deviceName) ? el.dataset.deviceName : '') + ' ' +
+                    (el.id || '')
+                ).toLowerCase();
+                const hit = hay.indexOf(q) !== -1;
+                el.classList.toggle('v2-peer-filtered-out', !hit);
+                if (hit) matched++;
+            }
+        });
+
+        if (ownerNode && container.firstElementChild !== ownerNode) {
+            container.insertBefore(ownerNode, container.firstElementChild);
+        }
+
+        if (countEl) {
+            if (!q) countEl.textContent = '共 ' + total + ' 台设备';
+            else if (matched === 0) countEl.textContent = '未找到匹配设备 (0 / ' + total + ')';
+            else countEl.textContent = '匹配 ' + matched + ' / ' + total + ' 台';
+        }
+        if (clearBtn) clearBtn.hidden = !q;
+    }
 }
 
 class PeerUI {
@@ -151,7 +278,7 @@ class PeerUI {
                 </div>
                 <div class="v2-peer-name-row">
                     <span class="v2-status-dot" aria-hidden="true"></span>
-                    <div class="name font-subheading"></div>
+                    <div class="name font-subheading"></div><span class="v2-owner-badge" aria-label="房主">房主</span>
                 </div>
             </label>`;
     }
@@ -262,6 +389,14 @@ class PeerUI {
      * 更新连接路径徽章：颜色区分局域网直连、公网直连、服务器中转。
      */
     setPath(detail) {
+        if (detail && detail.idleReleased) {
+            this.$el.dataset.pathType = 'unknown';
+            this.$el.dataset.pathText = '';
+            this.$el.dataset.pathMode = 'unknown';
+            const dot = this.$el.querySelector('.v2-status-dot');
+            if (dot) dot.dataset.mode = 'unknown';
+            return;
+        }
         if (!detail || !detail.mode || detail.mode === 'unknown') {
             this.$el.dataset.pathType = 'unknown';
             this.$el.dataset.pathText = '';

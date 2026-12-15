@@ -31,13 +31,13 @@ import urllib.request
 
 NOWIN = 0x08000000
 STAMP = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-RUNS = pathlib.Path(__import__("tempfile").gettempdir()) / "suishouchuan_test_runs"
+RUNS = (pathlib.Path(__file__).resolve().pathlib.Path(tempfile.gettempdir()) / "suishouchuan_test_runs")
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 TESTS_DIR = REPO_ROOT / "tests"
 SERVER_DIR = REPO_ROOT / "server"
 
 PROTECTED_PORTS = {7890, 7895, 7896, 8787, 3456, 3459}
-EXPECTED_VERSION = "v2.0.0"
+EXPECTED_VERSION = "v2.1.0"
 
 # Milestone 1 允许存在于工作区但尚未 git commit 的新增/修改文件白名单
 M1_ALLOWED_GIT_PATHS = {
@@ -68,14 +68,15 @@ GROUP_A_PURE_UNITS = [
 GROUP_B_SELF_MANAGED = [
     ("test-reconnect-peerid.js", 3102, 90),
     ("test-transfer-resilience-unit.js", None, 90),
+    ("test-m7-large-room-unit.js", None, 180),
 ]
 
 GROUP_C_SERVER_API = [
     ("smoke.js", 60, False, {}),
     ("test-d01-malformed.js", 60, False, {}),
     ("test-d03-spoof.js", 60, False, {}),
-    ("test-room-rules.js", 90, False, {}),
-    ("test-rate-limit.js", 180, True, {}),
+    ("test-room-rules.js", 90, False, {"MAX_ROOM_PEERS": "8"}),
+    ("test-rate-limit.js", 180, True, {"MAX_CONCURRENT_PER_IP": "20"}),
 ]
 
 GROUP_D_LOAD = [

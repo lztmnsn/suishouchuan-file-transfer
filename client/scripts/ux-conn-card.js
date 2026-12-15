@@ -577,7 +577,7 @@ function __v2QueryPathBadge(root) {
                 code: code,
                 origin: globalScope.location ? globalScope.location.origin : '',
                 memberCount: rc ? rc._memberCount : 1,
-                maxPeers: rc ? rc._maxPeers : 8,
+                maxPeers: rc ? rc._maxPeers : 100,
                 expiresAt: rc ? rc._expiresAt : null,
             });
         }

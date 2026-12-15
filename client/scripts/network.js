@@ -632,6 +632,7 @@ class Peer {
     }
 
     async _sendFile(file, queueItem) {
+        if (typeof this._clearIdleTimer === 'function') this._clearIdleTimer();
         this._busy = true;
         this._state = 'sending';
         this._cancelled = false;
@@ -1170,6 +1171,7 @@ class Peer {
     }
 
     _onFileHeader(header, sourceCh) {
+        if (typeof this._clearIdleTimer === 'function') this._clearIdleTimer();
         this._receiveChannel = sourceCh || this._channel || null;
         this._receiveTransferId = header.transferId || '';
         this._receiveResumeKey = header.resumeKey || '';
@@ -1306,6 +1308,8 @@ class Peer {
             // 本端同时还在发送：恢复发送态，避免分片泵被状态守卫挡住
             this._state = 'sending';
         }
+    
+        if (typeof this._armIdleTimer === 'function') this._armIdleTimer();
     }
 
     _onTransferCompleted() {
@@ -1340,6 +1344,8 @@ class Peer {
             this._state = 'receiving';
         }
         this._dequeueFile();
+    
+        if (typeof this._armIdleTimer === 'function') this._armIdleTimer();
     }
 
     /**
@@ -1458,6 +1464,8 @@ class Peer {
         }
         Events.fire('file-progress', { sender: this._peerId, progress: 0, reset: true });
         if (reason) Events.fire('notify-user', reason);
+    
+        if (typeof this._armIdleTimer === 'function') this._armIdleTimer();
     }
 
     /**
@@ -1545,10 +1553,26 @@ class Peer {
 
 class RTCPeer extends Peer {
 
-    constructor(serverConnection, peerId, isCaller) {
+    constructor(serverConnection, peerId, isCaller, opts) {
+        // M7_IDLE_RECLAIM: 支持大教室延迟建壳(lazy)与 100s 空闲温和回收
         super(serverConnection, peerId);
+        const cfg = opts || {};
+        const globalIdle = (typeof window !== 'undefined' && Number.isFinite(Number(window.__P12_IDLE_TIMEOUT_MS)))
+            ? Number(window.__P12_IDLE_TIMEOUT_MS)
+            : 100000;
+        this._idleTimeoutMs = Number.isFinite(Number(cfg.idleTimeoutMs)) && Number(cfg.idleTimeoutMs) > 0
+            ? Number(cfg.idleTimeoutMs)
+            : globalIdle;
+        this._idleTimer = null;
+        this._idleReleased = false;
+        this._destroyed = false;
+        this._isCaller = (isCaller !== false);
         if (!peerId) return;
-        this._connect(peerId, isCaller !== false);
+        if (cfg.lazy && !isCaller) {
+            this._idleReleased = true;
+            return;
+        }
+        this._connect(peerId, this._isCaller);
     }
 
     /**
@@ -1697,6 +1721,8 @@ class RTCPeer extends Peer {
     }
 
     _rebuildConnection(opts) {
+        this._idleReleased = false;
+        if (typeof this._clearIdleTimer === 'function') this._clearIdleTimer();
         if (this._destroyed) return;
         clearTimeout(this._rebuildTimer);
         this._rebuildTimer = null;
@@ -1736,6 +1762,8 @@ class RTCPeer extends Peer {
     }
 
     _prepareConnectionForSend() {
+        this._idleReleased = false;
+        if (typeof this._clearIdleTimer === 'function') this._clearIdleTimer();
         if (this._channel && this._channel.readyState === 'open') return;
         const now = Date.now();
         const broken = !this._conn ||
@@ -1952,6 +1980,8 @@ class RTCPeer extends Peer {
     }
 
     onServerMessage(message) {
+        this._idleReleased = false;
+        if (typeof this._clearIdleTimer === 'function') this._clearIdleTimer();
         if (!this._conn) this._connect(message.sender, false);
         if (message.sdp) {
             this._onSdp(message.sdp);
@@ -2147,7 +2177,92 @@ class RTCPeer extends Peer {
         this._server.send(signal);
     }
 
+    
+    _clearIdleTimer() {
+        if (this._idleTimer) {
+            clearTimeout(this._idleTimer);
+            this._idleTimer = null;
+        }
+    }
+
+    _hasM3PendingOrPaused() {
+        const q = this._m3Queue;
+        if (!q) return false;
+        if (typeof q.getSnapshot === 'function') {
+            try {
+                const snap = q.getSnapshot();
+                const items = snap && Array.isArray(snap.items) ? snap.items : [];
+                return items.some(it => it && it.peerId === this._peerId
+                    && (it.state === 'sending' || it.state === 'queued' || it.state === 'paused' || it.state === 'paused_quota'));
+            } catch (_) {}
+        }
+        if (typeof q.nextQueuedItem === 'function') {
+            try { return !!q.nextQueuedItem(this._peerId); } catch (_) {}
+        }
+        return false;
+    }
+
+    _canReleaseIdleConnection() {
+        if (this._destroyed || !this._conn) return false;
+        if (this._busy || this._receiving || this._connectingStage) return false;
+        if (this._state && this._state !== 'idle') return false;
+        if (this._filesQueue && this._filesQueue.length > 0) return false;
+        if (this._activeQueueItem) return false;
+        if (this._hasM3PendingOrPaused()) return false;
+        if (this._lastInterruptedFile || this._stashedReceive || this._resumeWaiter) return false;
+        if (this._channelWaiters && this._channelWaiters.length > 0) return false;
+        return true;
+    }
+
+    _armIdleTimer() {
+        this._clearIdleTimer();
+        if (this._destroyed || !this._conn || !this._idleTimeoutMs || this._idleTimeoutMs <= 0) return;
+        this._idleTimer = setTimeout(() => {
+            this._idleTimer = null;
+            this._releaseIdleConnection();
+        }, this._idleTimeoutMs);
+    }
+
+    _releaseIdleConnection() {
+        this._clearIdleTimer();
+        if (!this._canReleaseIdleConnection()) return false;
+        if (this._pathTimer) { clearInterval(this._pathTimer); this._pathTimer = null; }
+        if (this._rebuildTimer) { clearTimeout(this._rebuildTimer); this._rebuildTimer = null; }
+        if (this._modeFallbackTimer) { clearTimeout(this._modeFallbackTimer); this._modeFallbackTimer = null; }
+        const closeCh = (ch) => {
+            if (!ch) return;
+            try { ch.onmessage = null; ch.onopen = null; ch.onclose = null; ch.onerror = null; } catch (_) {}
+            try { ch.close(); } catch (_) {}
+        };
+        closeCh(this._channel);
+        closeCh(this._ctrlChannel);
+        if (Array.isArray(this._extraChannels)) {
+            this._extraChannels.forEach(closeCh);
+            this._extraChannels = [];
+        }
+        const conn = this._conn;
+        this._conn = null;
+        this._channel = null;
+        this._ctrlChannel = null;
+        this._channelReady = false;
+        this._idleReleased = true;
+        if (conn) {
+            if (typeof this._detachConn === 'function') {
+                try { this._detachConn(conn); } catch (_) {}
+            }
+            try { conn.close(); } catch (_) {}
+        }
+        Events.fire('connection-path', {
+            peerId: this._peerId,
+            mode: 'unknown',
+            label: '空闲已休眠',
+            idleReleased: true
+        });
+        return true;
+    }
+
     refresh() {
+        if (this._idleReleased || this._destroyed) return;
         if (this._isConnected() || this._isConnecting()) return;
         this._connect(this._peerId, this._isCaller);
     }
@@ -2179,6 +2294,7 @@ class RTCPeer extends Peer {
      * 房间差量同步移除设备时调用：停定时器、关通道与连接、清缓冲。
      */
     close() {
+        if (typeof this._clearIdleTimer === 'function') this._clearIdleTimer();
         this._destroyed = true;
         this._clearStashedReceive();
         if (this._server && typeof this._server.clearPendingSignals === 'function') {
@@ -2272,10 +2388,10 @@ class PeersManager {
         this.peers[message.sender].onServerMessage(message);
     }
 
-    _ensurePeer(peerId, isCaller, rtcSupported) {
+    _ensurePeer(peerId, isCaller, rtcSupported, opts) {
         if (this.peers[peerId]) return this.peers[peerId];
         if (window.isRtcSupported && rtcSupported !== false) {
-            this.peers[peerId] = new RTCPeer(this._server, peerId, isCaller !== false);
+            this.peers[peerId] = new RTCPeer(this._server, peerId, isCaller !== false, opts);
         } else {
             this.peers[peerId] = new WSPeer(this._server, peerId);
         }
@@ -2283,13 +2399,14 @@ class PeersManager {
     }
 
     _onPeers(peers) {
+        const largeLazy = (Array.isArray(peers) && peers.length > 10) || Object.keys(this.peers || {}).length >= 10;
         peers.forEach(peer => {
             if (this.peers[peer.id]) {
                 this.peers[peer.id].refresh();
                 return;
             }
             // 入房/发现阶段只建对象与连接壳，不主动发 Offer；真正发送时才建通道
-            this._ensurePeer(peer.id, false, peer.rtcSupported);
+            this._ensurePeer(peer.id, false, peer.rtcSupported, largeLazy ? { lazy: true } : undefined);
         });
     }
 
