@@ -967,3 +967,12 @@ html[data-theme="dark"] .v2-owner-badge {
     }
 }
 /* === M7_LARGE_ROOM_END === */
+
+/* 修复扫码弹窗重复显示两份房间号：当 6 格分格房号已渲染时隐藏旧版纯文本 #qrCodeText */
+#qrDialog:has(#uxShareCodeSlots:not(:empty)) #qrCodeText {
+  display: none !important;
+}
+
+#qrDialog #uxShareCodeSlots {
+  margin-top: 10px;
+}

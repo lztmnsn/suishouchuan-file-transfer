@@ -61,11 +61,14 @@ function isDynamicPath(pathname) {
         || pathname.startsWith('/probe/');
 }
 
+// hotfix-qr-dedup-1: install 阶段强制穿透 HTTP 缓存拉取最新静态资源
 self.addEventListener('install', function (event) {
     event.waitUntil(
         caches.open(CACHE_NAME)
             .then(function (cache) {
-                return cache.addAll(urlsToCache);
+                return cache.addAll(urlsToCache.map(function (u) {
+                    return new Request(u, { cache: 'reload' });
+                }));
             })
     );
 });
