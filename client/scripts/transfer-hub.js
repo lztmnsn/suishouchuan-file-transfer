@@ -145,8 +145,8 @@
             '  <div class="ux-hub-handle" aria-hidden="true"></div>',
             '  <div class="ux-hub-header">',
             '    <div class="ux-hub-title-wrap">',
-            '      <h3 id="transferHubTitle" class="ux-hub-title">传输中心</h3>',
-            '      <div id="transferHubSub" class="ux-hub-sub">暂无传输任务</div>',
+            '      <h3 id="transferHubTitle" class="ux-hub-title">传输记录</h3>',
+            '      <div id="transferHubSub" class="ux-hub-sub">暂无传输记录</div>',
             '    </div>',
             '    <button type="button" id="btnCloseTransferHub" class="ux-sheet-close" aria-label="关闭传输中心">×</button>',
             '  </div>',
@@ -164,8 +164,8 @@
             '  <div id="transferHubList" class="ux-hub-list"></div>',
             '  <div id="transferHubBudget" class="ux-hub-budget">',
             '    <div class="ux-hub-budget-head">',
-            '      <span id="transferHubBudgetText">缓存 0 B / 48.00 MB（0/12 项 · >16 MB 自动不驻留）</span>',
-            '      <span class="ux-hub-budget-ops"><button type="button" id="btnHubReleaseOpfs" class="ux-hub-budget-clear" title="清理已完成大文件占用的浏览器临时缓存">释放临时缓存</button><button type="button" id="btnHubClearAll" class="ux-hub-budget-clear" hidden>清空全部</button></span>',
+            '      <span id="transferHubBudgetText">临时缓存 0 B</span>',
+            '      <span class="ux-hub-budget-ops"><button type="button" id="btnHubReleaseOpfs" class="ux-hub-budget-clear" title="清理已完成大文件占用的浏览器临时缓存">清理缓存</button><button type="button" id="btnHubClearAll" class="ux-hub-budget-clear" hidden>清空记录</button></span>',
             '    </div>',
             '    <div class="ux-hub-budget-bar"><div id="transferHubBudgetFill" class="ux-hub-budget-fill"></div></div>',
             '  </div>',
@@ -180,7 +180,7 @@
         lightbox.setAttribute('role', 'dialog');
         lightbox.setAttribute('aria-modal', 'true');
         lightbox.setAttribute('aria-label', '图片高清预览');
-        lightbox.hidden = true;
+        lightbox.hidden = true; lightbox.classList.remove('open');
         lightbox.innerHTML = [
             '<div class="ux-lightbox-bar">',
             '  <div class="ux-lightbox-caption">',
@@ -475,7 +475,7 @@
             if (c.retryableSend > 0) summaryParts.push('待重试 ' + c.retryableSend);
             if (c.savableReceived > 0) summaryParts.push('可保存 ' + c.savableReceived);
             if (!summaryParts.length && c.done > 0) summaryParts.push('已完成 ' + c.done);
-            subEl.textContent = summaryParts.length ? summaryParts.join(' · ') : '暂无传输任务（仅驻留当前页面内存）';
+            subEl.textContent = summaryParts.length ? summaryParts.join(' · ') : '暂无传输记录';
 
             btnRetryAll.hidden = c.retryableSend <= 0;
             btnRetryAll.textContent = '一键重试 (' + c.retryableSend + ')';
@@ -488,8 +488,7 @@
 
             const b = snap.budget;
             const ratio = b.maxRetainedTotalBytes > 0 ? Math.min(100, Math.round(b.usedBytes / b.maxRetainedTotalBytes * 100)) : 0;
-            budgetTextEl.textContent = '缓存 ' + Model.formatBytes(b.usedBytes) + ' / ' + Model.formatBytes(b.maxRetainedTotalBytes)
-                + '（' + b.usedCount + '/' + b.maxRetainedItems + ' 项 · >16 MB 不驻留）';
+            budgetTextEl.textContent = '临时缓存 ' + formatBytes(snap.budget ? snap.budget.usedBytes : 0);
             budgetFillEl.style.width = ratio + '%';
 
             tabBtns.forEach(btn => {
@@ -510,7 +509,7 @@
                 const empty = document.createElement('div');
                 empty.className = 'ux-hub-empty';
                 empty.textContent = c.total === 0
-                    ? '暂无传输记录。发送或接收文件后，可在此查看多文件队列、失败一键续推、图片高清预览与批量保存。'
+                    ? '暂无传输记录 · 发送或接收的文件将显示在这里'
                     : '当前筛选下没有匹配记录。';
                 listEl.appendChild(empty);
                 return;
@@ -635,7 +634,7 @@
             galleryIndex = galleryIds.indexOf(target.id);
             if (galleryIndex < 0) galleryIndex = 0;
             lightboxOpen = true;
-            lightbox.hidden = false;
+            lightbox.hidden = false; lightbox.classList.add('open');
             const ok = renderLightboxCurrent();
             if (ok && btnLbClose && typeof btnLbClose.focus === 'function') {
                 btnLbClose.focus({ preventScroll: true });
@@ -652,7 +651,7 @@
             galleryIds = [];
             galleryIndex = 0;
             lightboxOpen = true;
-            lightbox.hidden = false;
+            lightbox.hidden = false; lightbox.classList.add('open');
             // owned=false：绝不释放 ReceiveDialog 持有的 URL
             lightboxUrlState = { itemId: '', url: '', owned: false };
             lbNameEl.textContent = name || '图片预览';
@@ -685,7 +684,7 @@
             if (!lightboxOpen) return;
             lightboxSeq += 1;
             lightboxOpen = false;
-            lightbox.hidden = true;
+            lightbox.hidden = true; lightbox.classList.remove('open');
             lbImgEl.onerror = null;
             lbImgEl.removeAttribute('src');
             lbImgEl.classList.remove('zoomed');

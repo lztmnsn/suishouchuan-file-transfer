@@ -396,7 +396,7 @@ async function main() {
     assert(swJs.includes("addEventListener('notificationclick'") || swJs.includes('addEventListener("notificationclick"'),
       'service-worker.js 必须监听 notificationclick');
     assert(swJs.includes('includeUncontrolled: true'), 'notificationclick 必须含 includeUncontrolled: true');
-    for (const rel of ['styles/ux-v2-airdrop.css', 'scripts/room-rejoin-scheduler.js', 'scripts/v2-ui-adapter.js']) {
+    for (const rel of ['styles/v3-apple.css', 'scripts/room-rejoin-scheduler.js', 'scripts/v2-ui-adapter.js']) {
       assert(swJs.includes(rel), 'urlsToCache 缺少新增资源: ' + rel);
       assert(fs.existsSync(path.join(CLIENT_DIR, rel)), '预缓存资源磁盘不存在: ' + rel);
     }
@@ -411,8 +411,8 @@ async function main() {
     const uiJs = fs.readFileSync(path.join(CLIENT_DIR, 'scripts', 'ui.js'), 'utf8');
     assert(!uiJs.includes('<select class="path-mode"'), 'PeerUI 首屏不得再渲染裸露的 <select class="path-mode">');
 
-    const v2Css = fs.readFileSync(path.join(CLIENT_DIR, 'styles', 'ux-v2-airdrop.css'), 'utf8');
-    assert(v2Css.includes('body > header.row-reverse'), 'CSS 顶栏必须限定为 body > header.row-reverse 防误伤 #about');
+    const v2Css = fs.readFileSync(path.join(CLIENT_DIR, 'styles', 'v3-apple.css'), 'utf8');
+    assert(v2Css.includes('.v3-header'), 'V3 样式须包含单行极简顶栏定位规则');
   });
 
   console.log(JSON.stringify({ suite: 'test-m2-resilience-unit', passed, failed }));

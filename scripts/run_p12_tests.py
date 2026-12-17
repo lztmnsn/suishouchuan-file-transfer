@@ -37,7 +37,7 @@ TESTS_DIR = REPO_ROOT / "tests"
 SERVER_DIR = REPO_ROOT / "server"
 
 PROTECTED_PORTS = {7890, 7895, 7896, 8787, 3456, 3459}
-EXPECTED_VERSION = "v2.1.0"
+EXPECTED_VERSION = "v3.0.1"
 
 # Milestone 1 允许存在于工作区但尚未 git commit 的新增/修改文件白名单
 M1_ALLOWED_GIT_PATHS = {
@@ -63,6 +63,7 @@ GROUP_A_PURE_UNITS = [
     "test-m2-resilience-unit.js",
     "test-m3-transfer-engine-unit.js",
     "test-m4-bugfix-unit.js",
+    "test-m9-fanout-unit.js",
 ]
 
 GROUP_B_SELF_MANAGED = [

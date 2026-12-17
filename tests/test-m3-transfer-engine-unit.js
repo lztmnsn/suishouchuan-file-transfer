@@ -439,9 +439,10 @@ async function runTests() {
         const cfgSrc = fs.readFileSync(path.join(REPO_ROOT, 'server', 'config.js'), 'utf8');
         const htmlSrc = fs.readFileSync(path.join(REPO_ROOT, 'client', 'index.html'), 'utf8');
         const swSrc = fs.readFileSync(path.join(REPO_ROOT, 'client', 'service-worker.js'), 'utf8');
-        assert.ok(/['"]v2\.\d+\.\d+(?:-[a-z0-9.]+)?['"]/.test(cfgSrc), 'server/config.js 版本须为 v2.0.0 或 v2.0.0-m3');
-        assert.ok(/版本 v2\.\d+\.\d+(?:-[a-z0-9.]+)?/.test(htmlSrc), 'client/index.html 版本须为 v2.0.0 或 v2.0.0-m3');
-        assert.ok(/suishouchuan-v2\.\d+\.\d+(?:-[a-z0-9.]+)?['"]/.test(swSrc), 'service-worker.js 缓存名须为 suishouchuan-v2.0.0 或 suishouchuan-v2.0.0-m3');
+        const cfgVer = (cfgSrc.match(/['"](v[23]\.\d+\.\d+(?:-[a-z0-9.]+)?)['"]/) || [])[1];
+        assert.ok(cfgVer, 'server/config.js 必须包含合法版本号');
+        assert.ok(htmlSrc.includes(cfgVer), 'client/index.html 必须同源版本 ' + cfgVer);
+        assert.ok(swSrc.includes('suishouchuan-' + cfgVer), 'service-worker.js 缓存名必须同源 ' + cfgVer);
         assert.ok(swSrc.includes('scripts/m3-resume-store.js') && swSrc.includes('scripts/m3-batch-queue.js'), 'SW urlsToCache 须注册 M3 新模块');
         passed++;
         console.log('[PASS] M3-05 架构安全契约（拆除 readAsDataURL 炸弹 / 96 KB 红线 / v2.0.0-m3 三处同源）');

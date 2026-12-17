@@ -1,604 +1,684 @@
 /*
- * 随手传（Suishouchuan）房间码界面控制
- * Modified by 网工2402第五组 on 2026-11-30
- * Based on Snapdrop (commit f88d46e, GPL-3.0 License)
- * Changes: 新增文件，负责创建/加入/退出房间码、复制链接、二维码与倒计时
+ * 随手传（Suishouchuan）跨网房间与本机昵称控制器（V3.0 极简重构）
+ * - 严格互斥顶栏状态：在房内 100% 隐藏创建/加入/扫码入口
+ * - 退房防误触确认（>1人或传输中）
+ * - 切房防错乱守卫（已在其他房间时先干净退房再入新房）
+ * - 上次活跃房间轻提示收口至「跨网房间」弹窗底部
  */
+(function () {
+    'use strict';
 
-const ROOM_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-const LAST_ROOM_STORAGE_KEY = 'suishouchuan_last_room';
-const LAST_ROOM_TTL_MS = 30 * 60 * 1000;
-const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
-const PREFERRED_NAME_KEY = 'suishouchuan_preferred_name';
+    const ROOM_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+    const ROOM_CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
+    const LAST_ROOM_STORAGE_KEY = 'suishouchuan_last_room';
+    const PREFERRED_NAME_STORAGE_KEY = 'suishouchuan_preferred_name';
+    const LAST_ROOM_TTL_MS = 30 * 60 * 1000;
 
-function normalizeRoomCode(code) {
-    const c = String(code || '').trim().toUpperCase();
-    return ROOM_CODE_RE.test(c) ? c : '';
-}
-
-function saveLastRoom(code, now = Date.now()) {
-    const clean = normalizeRoomCode(code);
-    if (!clean) return false;
-    try {
-        window.localStorage.setItem(LAST_ROOM_STORAGE_KEY, JSON.stringify({ code: clean, savedAt: now }));
-        return true;
-    } catch (_) {
-        return false;
-    }
-}
-
-function clearLastRoom() {
-    try {
-        window.localStorage.removeItem(LAST_ROOM_STORAGE_KEY);
-    } catch (_) {}
-}
-
-function readValidLastRoom(now = Date.now()) {
-    try {
-        const raw = window.localStorage.getItem(LAST_ROOM_STORAGE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        const clean = normalizeRoomCode(parsed && parsed.code);
-        const savedAt = parsed && parsed.savedAt;
-        if (!clean || typeof savedAt !== 'number' || !Number.isFinite(savedAt)) {
-            clearLastRoom();
-            return null;
+    function normalizeCode(raw) {
+        if (typeof raw !== 'string') return '';
+        let out = '';
+        const up = raw.toUpperCase();
+        for (let i = 0; i < up.length && out.length < 6; i++) {
+            if (ROOM_ALPHABET.includes(up[i])) out += up[i];
         }
-        const elapsed = now - savedAt;
-        if (elapsed < 0 || elapsed > LAST_ROOM_TTL_MS) {
-            clearLastRoom();
-            return null;
-        }
-        return { code: clean, savedAt, remainingMs: LAST_ROOM_TTL_MS - elapsed };
-    } catch (_) {
-        clearLastRoom();
-        return null;
-    }
-}
-
-function stripRoomQueryFromUrl() {
-    try {
-        const url = new URL(window.location.href);
-        if (url.searchParams.has('room')) {
-            url.searchParams.delete('room');
-            const nextUrl = url.pathname + (url.search ? url.search : '') + url.hash;
-            window.history.replaceState(null, '', nextUrl);
-        }
-    } catch (_) {}
-}
-
-function savePreferredName(rawName) {
-    const clean = String(rawName || '').trim().slice(0, 20);
-    try {
-        if (clean) {
-            window.localStorage.setItem(PREFERRED_NAME_KEY, clean);
-        } else {
-            window.localStorage.removeItem(PREFERRED_NAME_KEY);
-        }
-    } catch (_) {}
-    return clean;
-}
-
-class RoomController {
-
-    constructor() {
-        this._server = window.serverConnection;
-        this._code = null;
-        this._expiresAt = null;
-        this._memberCount = 0;
-        this._maxPeers = 100;
-        this._ownerPeerId = null;
-        this._countdownTimer = null;
-        this._pendingRejoinCode = null;
-
-        this.$rejoinBanner = document.getElementById('rejoinBanner');
-        this.$rejoinCode = document.getElementById('rejoinRoomCode');
-        this.$rejoinRemain = document.getElementById('rejoinRemain');
-        this.$renameDialog = document.getElementById('renameDialog');
-        this.$renameInput = document.getElementById('renameInput');
-
-        this.$status = document.getElementById('roomStatus');
-        this.$actions = document.getElementById('roomActions');
-        this.$joinDialog = document.getElementById('joinRoomDialog');
-        this.$joinInput = document.getElementById('roomCodeInput');
-        this.$qrDialog = document.getElementById('qrDialog');
-        this.$qrImage = document.getElementById('qrImage');
-        this.$qrCode = document.getElementById('qrCodeText');
-
-        this._bind();
-        this._render();
-        this._handleUrlRoom();
-        this._maybeShowRejoinBanner();
-        // ?demo=1：答辩投影高对比巨幅二维码模式（普通页面零感知）
-        if (new URLSearchParams(location.search).get('demo') === '1') {
-            document.body.classList.add('demo-mode');
-        }
+        return out;
     }
 
-    _bind() {
-        document.getElementById('btnCreateRoom').addEventListener('click', () => this.createRoom());
-        document.getElementById('btnJoinRoom').addEventListener('click', () => this.showJoinDialog());
-        document.getElementById('btnLeaveRoom').addEventListener('click', () => this.leaveRoom());
-        document.getElementById('btnCopyLink').addEventListener('click', () => this.copyLink());
-        document.getElementById('btnShowQr').addEventListener('click', () => this.showQr());
-        document.getElementById('btnJoinConfirm').addEventListener('click', () => this.confirmJoin());
-        document.getElementById('btnJoinCancel').addEventListener('click', () => this.hideJoinDialog());
-        this.$joinInput.addEventListener('input', () => this._normalizeInput());
-        this.$joinInput.addEventListener('keydown', e => {
-            if (e.key === 'Enter') this.confirmJoin();
-        });
-
-        Events.on('room-joined', e => this._onRoomJoined(e.detail));
-        Events.on('room-left', e => this._onRoomLeft(e.detail));
-        Events.on('room-error', e => this._onRoomError(e.detail));
-        Events.on('room-members', e => this._onRoomMembers(e.detail));
-        Events.on('ws-open', () => {
-            this._flushPendingRejoin();
-            this._handleUrlRoom();
-        });
-        Events.on('display-name', () => this._flushPendingRejoin());
-        this.$status.addEventListener('click', e => {
-            const codeEl = e.target.closest('#roomCodeValue');
-            if (codeEl) this._copyRoomCode(codeEl);
-        });
-        Events.on('transfer-state', e => {
-            if (e.detail && e.detail.state === 'receiving') this._closeQrOnIncoming();
-        });
-        Events.on('file-received', () => this._closeQrOnIncoming());
-
-        const displayNameEl = document.getElementById('displayName');
-        if (displayNameEl) {
-            displayNameEl.classList.add('editable-name');
-            displayNameEl.title = '点击修改设备名';
-            displayNameEl.addEventListener('click', () => this._openRenameDialog());
-        }
-        if (this.$rejoinBanner) {
-            document.getElementById('rejoinRoomBtn').addEventListener('click', () => this._rejoinLastRoom());
-            document.getElementById('dismissRejoinBtn').addEventListener('click', () => {
-                clearLastRoom();
-                this._hideRejoinBanner();
-            });
-        }
-        if (this.$renameDialog) {
-            document.getElementById('renameForm').addEventListener('submit', e => {
-                e.preventDefault();
-                this._applyRename(this.$renameInput ? this.$renameInput.value : '');
-            });
-            document.getElementById('renameResetBtn').addEventListener('click', () => this._applyRename(''));
-            document.getElementById('renameCancelBtn').addEventListener('click', () => this._closeRenameDialog());
-        }
-    }
-
-    _normalizeInput() {
-        const value = this.$joinInput.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 6);
-        this.$joinInput.value = value;
-        const valid = value.length === 6 && value.split('').every(c => ROOM_ALPHABET.includes(c));
-        this.$joinInput.classList.toggle('invalid', value.length === 6 && !valid);
-        document.getElementById('btnJoinConfirm').disabled = value.length !== 6 || !valid;
-    }
-
-    _handleUrlRoom() {
-        /* M2_URL_ROOM_SCHED */
-        const code = new URLSearchParams(location.search).get('room');
-        if (!code) return;
-        const normalized = String(code).toUpperCase().slice(0, 6);
-        if (normalized.length !== 6) return;
-        const sched = window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared;
-        if (sched) {
-            const r = sched.scheduleJoin(normalized, 'url', (c) => this._server.sendRoomJoin(c));
-            if (!r.dispatched && r.reason === 'transport_not_ready') {
-                setTimeout(() => this._handleUrlRoom(), 800);
+    function readLastRoom() {
+        try {
+            const raw = localStorage.getItem(LAST_ROOM_STORAGE_KEY);
+            if (!raw) return null;
+            const data = JSON.parse(raw);
+            if (!data || !ROOM_CODE_RE.test(data.code)) return null;
+            if (data.expiresAt && Date.now() >= data.expiresAt) {
+                localStorage.removeItem(LAST_ROOM_STORAGE_KEY);
+                return null;
             }
-            return;
-        }
-        if (!window.serverConnection.sendRoomJoin(normalized)) {
-            setTimeout(() => this._handleUrlRoom(), 800);
-        }
-    }
-
-    createRoom() {
-        if (!this._server.sendRoomCreate()) {
-            Events.fire('notify-user', '尚未连接服务器，请稍后再试');
+            if (Date.now() - (data.savedAt || 0) > LAST_ROOM_TTL_MS) {
+                localStorage.removeItem(LAST_ROOM_STORAGE_KEY);
+                return null;
+            }
+            return data;
+        } catch (e) {
+            return null;
         }
     }
 
-    showJoinDialog() {
-        this.$joinInput.value = '';
-        this._normalizeInput();
-        this.$joinDialog.setAttribute('show', 1);
-        this.$joinInput.focus();
+    function saveLastRoom(code, expiresAt) {
+        try {
+            localStorage.setItem(LAST_ROOM_STORAGE_KEY, JSON.stringify({
+                code: code,
+                savedAt: Date.now(),
+                expiresAt: expiresAt || null
+            }));
+        } catch (e) { /* ignore */ }
     }
 
-    hideJoinDialog() {
-        this.$joinDialog.removeAttribute('show');
+    function clearLastRoom() {
+        try { localStorage.removeItem(LAST_ROOM_STORAGE_KEY); } catch (e) { /* ignore */ }
     }
 
-    confirmJoin() {
-        const code = this.$joinInput.value.trim().toUpperCase();
-        if (code.length !== 6) return;
-        this.hideJoinDialog();
-        /* M2_MANUAL_JOIN_ALLOW */
-        if (window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared) window.RoomRejoinScheduler.shared.allowManualJoin(code);
-        if (!this._server.sendRoomJoin(code)) {
-            Events.fire('notify-user', '尚未连接服务器，请稍后再试');
-            return;
-        }
-        this.$status.textContent = '正在加入房间 ' + code + ' …';
+    function stripRoomQueryFromUrl() {
+        try {
+            const url = new URL(location.href);
+            if (url.searchParams.has('room')) {
+                url.searchParams.delete('room');
+                history.replaceState(null, '', url.pathname + url.search + url.hash);
+            }
+        } catch (e) { /* ignore */ }
     }
 
-    /**
-     * 扫码识别后直接加入：只接受合法 6 位码，避免把任意二维码内容发给服务端。
-     */
-    joinByCode(code) {
-        const normalized = String(code || '').trim().toUpperCase();
-        if (!/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(normalized)) {
-            Events.fire('notify-user', '房间码格式不正确');
-            return false;
-        }
-        if (!this._server.sendRoomJoin(normalized)) {
-            Events.fire('notify-user', '尚未连接服务器，请稍后再试');
-            return false;
-        }
-        this.$status.textContent = '正在加入房间 ' + normalized + ' …';
-        return true;
-    }
-
-    leaveRoom() {
-        this._server.sendRoomLeave();
-    }
-
-    copyLink() {
-        if (!this._code) return;
-        const link = location.origin + '/?room=' + this._code;
+    function copyTextSafe(text) {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(link)
-                .then(() => Events.fire('notify-user', '加入链接已复制'))
-                .catch(() => this._fallbackCopy(link));
-        } else {
-            this._fallbackCopy(link);
+            return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
         }
+        return fallbackCopy(text);
     }
 
-    _fallbackCopy(text) {
-        const input = document.createElement('textarea');
-        input.value = text;
-        document.body.appendChild(input);
-        input.select();
-        try { document.execCommand('copy'); } catch (e) {}
-        document.body.removeChild(input);
-        Events.fire('notify-user', '加入链接已复制');
-    }
-
-    _copyRoomCode(codeEl) {
-        const code = this._code;
-        if (!code) return;
-        const done = ok => {
-            if (ok && codeEl) {
-                codeEl.classList.add('copied');
-                clearTimeout(codeEl._copyTimer);
-                codeEl._copyTimer = setTimeout(() => codeEl.classList.remove('copied'), 1200);
-            }
-            Events.fire('notify-user', ok ? '已复制房间码：' + code : '复制失败，请手动输入：' + code);
-        };
-        if (navigator.clipboard && window.isSecureContext) {
-            navigator.clipboard.writeText(code).then(() => done(true)).catch(() => done(this._fallbackCopyCode(code)));
-        } else {
-            done(this._fallbackCopyCode(code));
-        }
-    }
-
-    _fallbackCopyCode(code) {
-        const ta = document.createElement('textarea');
-        ta.value = code;
-        ta.setAttribute('readonly', '');
-        ta.style.cssText = 'position:fixed;left:-9999px;opacity:0;';
-        document.body.appendChild(ta);
-        ta.select();
-        let ok = false;
-        try { ok = document.execCommand('copy'); } catch (e) {}
-        ta.remove();
-        return ok;
-    }
-
-    _closeQrOnIncoming() {
-        const dlg = document.getElementById('qrDialog');
-        if (!dlg || !dlg.hasAttribute('show')) return;
-        dlg.removeAttribute('show');
-        Events.fire('notify-user', '正在接收文件，已自动关闭二维码');
-    }
-
-    showQr() {
-        if (!this._code) return;
-        const link = location.origin + '/?room=' + this._code;
-        this.$qrCode.textContent = this._code;
-        if (typeof qrcode === 'function') {
-            const qr = qrcode(0, 'M');
-            qr.addData(link);
-            qr.make();
-            this.$qrImage.src = qr.createDataURL(8, 32);
-        }
-        this.$qrDialog.setAttribute('show', 1);
-    }
-
-    _onRoomJoined(data) {
-        /* M2_JOINED_STRIP */
-        stripRoomQueryFromUrl();
-        if (window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared) {
-            window.RoomRejoinScheduler.shared.onRoomJoined(data && data.code, data && data.serverNow, window);
-        }
-
-        this._code = data.code;
-        this._expiresAt = data.expiresAt;
-        this._memberCount = data.memberCount || 1;
-        this._maxPeers = data.maxPeers || 100;
-        this._ownerPeerId = data.ownerPeerId || null;
-        Events.fire('room-owner-changed', { ownerPeerId: this._ownerPeerId, code: this._code });
-        this._pendingRejoinCode = null;
-        // UI-055/056：进入口令房即写入 30 分钟有效的“上次房间”，并收起重进横幅
-        saveLastRoom(data.code);
-        this._hideRejoinBanner();
-        this._clearCountdown();
-        this._render();
-        if (document.getElementById('qrDialog').hasAttribute('show')) this.showQr();
-        Events.fire('notify-user', '已进入房间 ' + data.code);
-    }
-
-    /**
-     * 房内成员数变化：由服务端在有人加入/离开时广播。
-     */
-    _onRoomMembers(data) {
-        if (data && typeof data.maxPeers === 'number' && data.maxPeers > 0) this._maxPeers = data.maxPeers;
-        if (data && Object.prototype.hasOwnProperty.call(data, 'ownerPeerId')) {
-            this._ownerPeerId = data.ownerPeerId || null;
-            Events.fire('room-owner-changed', { ownerPeerId: this._ownerPeerId, code: this._code });
-        }
-        /* M2_MEMBERS_EXPIRES */
-        if (!this._code || !data || data.code !== this._code) return;
-        this._memberCount = data.memberCount || this._memberCount;
-        if (data.maxPeers) this._maxPeers = data.maxPeers;
-        if (window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared && typeof data.serverNow === 'number') {
-            window.RoomRejoinScheduler.shared.syncServerClock(data.serverNow);
-        }
-        if (Object.prototype.hasOwnProperty.call(data, 'expiresAt')) {
-            this._expiresAt = data.expiresAt || null;
-            this._clearCountdown();
-        }
-        this._render();
-    }
-
-    _onRoomLeft(data) {
-        this._ownerPeerId = null;
-        Events.fire('room-owner-changed', { ownerPeerId: null, code: null });
-        this._code = null;
-        this._expiresAt = null;
-        this._clearCountdown();
-        // 主动退房 / 房间过期：立即清空上次房间缓存并剥离 URL 上的 ?room=
-        clearLastRoom();
-        stripRoomQueryFromUrl();
-        this._hideRejoinBanner();
-        this._render();
-        if (data && data.reason === 'expired') {
-            Events.fire('notify-user', '原房间已过期，已切回局域网模式');
-        } else if (data && data.reason === 'user') {
-            Events.fire('notify-user', '已退出房间，回到局域网模式');
-        }
-        document.getElementById('qrDialog').removeAttribute('show');
-    }
-
-    _onRoomError(data) {
-        /* M2_ERROR_INVALIDATE */
-        if (window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared && data && data.code) {
-            window.RoomRejoinScheduler.shared.onRoomError(data.code, this._pendingRejoinCode || this._code, window);
-        }
-
-        const messages = {
-            ROOM_NOT_FOUND: '房间码不存在或已过期',
-            ROOM_FULL: '房间已满，最多 ' + (this._maxPeers || 100) + ' 台设备',
-            RATE_LIMITED: '尝试过于频繁，请稍后再试',
-            CODE_EXHAUSTED: '系统繁忙，请稍后再试',
-        };
-        // 房间已失效：清空缓存、剥离 URL 房号、收起重进横幅，避免反复失败
-        if (data && data.code === 'ROOM_NOT_FOUND') {
-            clearLastRoom();
-            stripRoomQueryFromUrl();
-            this._hideRejoinBanner();
-            this._pendingRejoinCode = null;
-        }
-        Events.fire('notify-user', messages[data.code] || ('房间操作失败：' + data.code));
-        this._render();
-    }
-
-    /**
-     * UI-055/056：页面打开时若存在 30 分钟内的上次房间且当前不在口令房，展示可一键重进的横幅。
-     */
-    _maybeShowRejoinBanner() {
-        /* M2_PROBE_REJOIN */
-        if (this._code) return;
-        if (new URLSearchParams(location.search).get('room')) return;
-        const last = readValidLastRoom();
-        if (!last) {
-            this._hideRejoinBanner();
-            return;
-        }
-        const sched = window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared;
-        if (!sched) {
-            this._showRejoinBanner(last);
-            return;
-        }
-        sched.setClearStorageHandler(() => {
-            clearLastRoom();
-            this._hideRejoinBanner();
-        });
-        sched.probeRoomStatus(last.code).then((st) => {
-            if (this._code) return;
-            if (!st || !st.exists) {
-                clearLastRoom();
-                this._hideRejoinBanner();
-                return;
-            }
-            const remainMs = sched.estimateRemainMs(st.expiresAt, st.serverNow);
-            this._showRejoinBanner({
-                code: st.code || last.code,
-                remainingMs: remainMs,
-                active: st.expiresAt === null,
-            });
+    function fallbackCopy(text) {
+        return new Promise((resolve) => {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.focus();
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
+            } catch (e) { /* ignore */ }
+            resolve();
         });
     }
 
-    _showRejoinBanner(last) {
-        if (!this.$rejoinBanner || !last) return;
-        if (this.$rejoinCode) this.$rejoinCode.textContent = last.code;
-        if (this.$rejoinRemain) {
-            if (last.active || last.remainingMs === null || typeof last.remainingMs === 'undefined') {
-                this.$rejoinRemain.textContent = '（房间活跃中）';
-            } else {
-                const minutes = Math.max(1, Math.ceil(last.remainingMs / 60000));
-                this.$rejoinRemain.textContent = '（约剩 ' + minutes + ' 分钟）';
+    function formatCountdown(ms) {
+        const totalSec = Math.max(0, Math.ceil(ms / 1000));
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    class RoomController {
+        constructor(server) {
+            this._server = server || window.serverConnection;
+            this._code = null;
+            this._expiresAt = null;
+            this._memberCount = 1;
+            this._maxPeers = 100;
+            this._ownerPeerId = null;
+            this._countdownTimer = null;
+            this._pendingJoinCode = null;
+            this._switchPendingCode = null;
+            this._scheduler = (window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared) || null;
+
+            this.$btnOpenRoomModal = document.getElementById('btnOpenRoomModal');
+            this.$btnRoomPill = document.getElementById('btnRoomPill');
+            this.$roomCodeValue = document.getElementById('roomCodeValue');
+            this.$roomMemberCount = document.getElementById('roomMemberCount');
+            this.$roomCountdown = document.getElementById('roomCountdown');
+            this.$btnLeaveRoom = document.getElementById('btnLeaveRoom');
+
+            this.$roomModal = document.getElementById('v3RoomModal');
+            this.$btnCloseRoomModal = document.getElementById('btnCloseRoomModal');
+            this.$btnCreateRoom = document.getElementById('btnCreateRoom');
+            this.$roomCodeInput = document.getElementById('roomCodeInput');
+            this.$btnJoinConfirm = document.getElementById('btnJoinConfirm');
+            this.$btnScanQr = document.getElementById('btnScanQr');
+
+            this.$rejoinBanner = document.getElementById('rejoinBanner');
+            this.$rejoinRoomCode = document.getElementById('rejoinRoomCode');
+            this.$rejoinRoomBtn = document.getElementById('rejoinRoomBtn');
+            this.$dismissRejoinBtn = document.getElementById('dismissRejoinBtn');
+
+            this.$leaveConfirmModal = document.getElementById('v3LeaveConfirmModal');
+            this.$leaveConfirmText = document.getElementById('v3LeaveConfirmText');
+            this.$btnLeaveConfirmCancel = document.getElementById('btnLeaveConfirmCancel');
+            this.$btnLeaveConfirmOk = document.getElementById('btnLeaveConfirmOk');
+            this.$btnLeaveConfirmX = document.getElementById('btnLeaveConfirmX');
+
+            this.$qrDialog = document.getElementById('qrDialog');
+            this.$qrMeta = document.getElementById('v3QrMeta');
+            this.$qrCodeDisplay = document.getElementById('v3QrCodeDisplay');
+            this.$qrImage = document.getElementById('qrImage');
+            this.$btnCloseQrDialog = document.getElementById('btnCloseQrDialog');
+            this.$btnCopyLink = document.getElementById('btnCopyLink');
+            this.$btnCopyCode = document.getElementById('btnCopyCode');
+
+            this.$btnRenameSelf = document.getElementById('btnRenameSelf');
+            this.$renameDialog = document.getElementById('renameDialog');
+            this.$renameForm = document.getElementById('renameForm');
+            this.$renameInput = document.getElementById('renameInput');
+            this.$renameResetBtn = document.getElementById('renameResetBtn');
+            this.$renameCancelBtn = document.getElementById('renameCancelBtn');
+
+            this._bindUi();
+            this._bindEvents();
+            this._render();
+            this._handleUrlRoom();
+            this._probeLastRoomForModal();
+        }
+
+        _bindUi() {
+            if (this.$btnOpenRoomModal) {
+                this.$btnOpenRoomModal.addEventListener('click', () => this.openRoomModal());
             }
-        }
-        this.$rejoinBanner.hidden = false;
-    }
-
-    _hideRejoinBanner() {
-        if (this.$rejoinBanner) this.$rejoinBanner.hidden = true;
-    }
-
-    _rejoinLastRoom() {
-        const last = readValidLastRoom();
-        if (!last) {
-            this._hideRejoinBanner();
-            return;
-        }
-        if (window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared) window.RoomRejoinScheduler.shared.allowManualJoin(last.code);
-        if (!this._server.sendRoomJoin(last.code)) {
-            // WS 未就绪：暂存房号，握手完成（ws-open / display-name）后自动重进
-            this._pendingRejoinCode = last.code;
-            Events.fire('notify-user', '正在连接服务器，稍后自动重进房间 ' + last.code);
-            return;
-        }
-        this.$status.textContent = '正在加入房间 ' + last.code + ' …';
-    }
-
-    _flushPendingRejoin() {
-        /* M2_FLUSH_REJOIN_SCHED */
-        if (!this._pendingRejoinCode) return;
-        const code = this._pendingRejoinCode;
-        const sched = window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared;
-        if (sched) {
-            const r = sched.scheduleJoin(code, 'pending', (c) => this._server.sendRoomJoin(c));
-            if (r.dispatched || r.reason === 'dedup_window') {
-                this._pendingRejoinCode = null;
-                if (r.dispatched) this.$status.textContent = '正在加入房间 ' + code + ' …';
-            } else if (r.reason === 'disposed_code') {
-                this._pendingRejoinCode = null;
+            if (this.$btnCloseRoomModal) {
+                this.$btnCloseRoomModal.addEventListener('click', () => this.closeRoomModal());
             }
-            return;
-        }
-        if (this._server.sendRoomJoin(code)) {
-            this._pendingRejoinCode = null;
-            this.$status.textContent = '正在加入房间 ' + code + ' …';
-        }
-    }
-
-    _openRenameDialog() {
-        if (!this.$renameDialog) return;
-        let current = '';
-        try { current = window.localStorage.getItem(PREFERRED_NAME_KEY) || ''; } catch (_) {}
-        if (this.$renameInput) this.$renameInput.value = current;
-        if (typeof this.$renameDialog.showModal === 'function') {
-            if (!this.$renameDialog.open) this.$renameDialog.showModal();
-        } else {
-            this.$renameDialog.setAttribute('open', '');
-        }
-        if (this.$renameInput) this.$renameInput.focus();
-    }
-
-    _closeRenameDialog() {
-        if (!this.$renameDialog) return;
-        if (typeof this.$renameDialog.close === 'function') {
-            this.$renameDialog.close();
-        } else {
-            this.$renameDialog.removeAttribute('open');
-        }
-    }
-
-    _applyRename(rawName) {
-        const clean = savePreferredName(rawName);
-        Events.fire('set-display-name', { name: clean });
-        this._closeRenameDialog();
-        Events.fire('notify-user', clean ? '设备名已改为：' + clean : '已恢复默认设备名');
-    }
-
-    _clearCountdown() {
-        clearInterval(this._countdownTimer);
-        this._countdownTimer = null;
-    }
-
-    _render() {
-        if (this._code) {
-            this.$status.innerHTML = '房间码：<strong id="roomCodeValue">' + this._code + '</strong>'
-                + ' · 成员 ' + this._memberCount + '/' + this._maxPeers
-                + (this._expiresAt ? ' · <span id="roomCountdown">剩余 ' + this._formatRemain() + '</span>' : '');
-            this.$actions.setAttribute('in-room', 1);
-            document.getElementById('btnLeaveRoom').removeAttribute('hidden');
-            document.getElementById('btnCopyLink').removeAttribute('hidden');
-            document.getElementById('btnShowQr').removeAttribute('hidden');
-            document.getElementById('btnCreateRoom').setAttribute('hidden', 1);
-            document.getElementById('btnJoinRoom').setAttribute('hidden', 1);
-            if (this._expiresAt && !this._countdownTimer) {
-                this._countdownTimer = setInterval(() => this._tickCountdown(), 1000);
+            if (this.$roomModal) {
+                this.$roomModal.addEventListener('click', (e) => {
+                    if (e.target === this.$roomModal) this.closeRoomModal();
+                });
             }
-        } else {
-            this.$status.textContent = '当前：局域网发现模式';
-            this.$actions.removeAttribute('in-room');
-            document.getElementById('btnLeaveRoom').setAttribute('hidden', 1);
-            document.getElementById('btnCopyLink').setAttribute('hidden', 1);
-            document.getElementById('btnShowQr').setAttribute('hidden', 1);
-            document.getElementById('btnCreateRoom').removeAttribute('hidden');
-            document.getElementById('btnJoinRoom').removeAttribute('hidden');
-        }
-    }
-
-    _formatRemain() {
-        if (!this._expiresAt) return '';
-        const sched = window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared;
-        const nowTs = sched ? sched.nowServer() : Date.now();
-        const sec = Math.max(0, Math.floor((this._expiresAt - nowTs) / 1000));
-        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-        const ss = String(sec % 60).padStart(2, '0');
-        return mm + ':' + ss;
-    }
-
-    _tickCountdown() {
-        /* M2_COUNTDOWN_RECONCILE */
-        if (!this._expiresAt) return;
-        const $countdown = document.getElementById('roomCountdown');
-        if ($countdown) {
-            $countdown.textContent = '剩余 ' + this._formatRemain();
-        }
-        const sched = window.RoomRejoinScheduler && window.RoomRejoinScheduler.shared;
-        const nowTs = sched ? sched.nowServer() : Date.now();
-        if (nowTs >= this._expiresAt) {
-            this._clearCountdown();
-            if (this._code && sched) {
-                const codeSnap = this._code;
-                sched.probeRoomStatus(codeSnap).then((st) => {
-                    if (!st || this._code !== codeSnap) return;
-                    if (!st.exists) {
-                        this._onRoomLeft({ reason: 'expired' });
-                    } else {
-                        this._expiresAt = st.expiresAt || null;
-                        this._render();
+            if (this.$btnCreateRoom) {
+                this.$btnCreateRoom.addEventListener('click', () => {
+                    if (this._code) return;
+                    this.closeRoomModal();
+                    if (!this._server || !this._server.sendRoomCreate()) {
+                        Events.fire('notify-user', '尚未连接服务器，请稍后再试');
                     }
                 });
             }
+            if (this.$roomCodeInput) {
+                this.$roomCodeInput.addEventListener('input', () => {
+                    const clean = normalizeCode(this.$roomCodeInput.value);
+                    if (this.$roomCodeInput.value !== clean) {
+                        this.$roomCodeInput.value = clean;
+                    }
+                });
+                this.$roomCodeInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        this._submitJoinInput();
+                    }
+                });
+            }
+            if (this.$btnJoinConfirm) {
+                this.$btnJoinConfirm.addEventListener('click', () => this._submitJoinInput());
+            }
+            if (this.$rejoinRoomBtn) {
+                this.$rejoinRoomBtn.addEventListener('click', () => {
+                    const last = readLastRoom();
+                    if (!last) return;
+                    this.closeRoomModal();
+                    this.joinByCode(last.code, true);
+                });
+            }
+            if (this.$dismissRejoinBtn) {
+                this.$dismissRejoinBtn.addEventListener('click', () => {
+                    clearLastRoom();
+                    if (this.$rejoinBanner) this.$rejoinBanner.hidden = true;
+                });
+            }
+            if (this.$btnRoomPill) {
+                this.$btnRoomPill.addEventListener('click', () => this.showQr());
+            }
+            if (this.$btnLeaveRoom) {
+                this.$btnLeaveRoom.addEventListener('click', () => this._requestLeaveRoom());
+            }
+            if (this.$btnLeaveConfirmCancel) {
+                this.$btnLeaveConfirmCancel.addEventListener('click', () => this._closeLeaveConfirm());
+            }
+            if (this.$btnLeaveConfirmX) {
+                this.$btnLeaveConfirmX.addEventListener('click', () => this._closeLeaveConfirm());
+            }
+            if (this.$leaveConfirmModal) {
+                this.$leaveConfirmModal.addEventListener('click', (e) => {
+                    if (e.target === this.$leaveConfirmModal) this._closeLeaveConfirm();
+                });
+            }
+            if (this.$btnLeaveConfirmOk) {
+                this.$btnLeaveConfirmOk.addEventListener('click', () => {
+                    this._closeLeaveConfirm();
+                    this.leaveRoom();
+                });
+            }
+            if (this.$btnCloseQrDialog) {
+                this.$btnCloseQrDialog.addEventListener('click', () => this.hideQr());
+            }
+            if (this.$qrDialog) {
+                const bg = this.$qrDialog.querySelector('x-background');
+                if (bg) {
+                    bg.addEventListener('click', (e) => {
+                        if (e.target === bg) this.hideQr();
+                    });
+                }
+            }
+            if (this.$btnCopyLink) {
+                this.$btnCopyLink.addEventListener('click', () => this.copyInviteLink());
+            }
+            if (this.$btnCopyCode) {
+                this.$btnCopyCode.addEventListener('click', () => this.copyRoomCode());
+            }
+            if (this.$qrCodeDisplay) {
+                this.$qrCodeDisplay.addEventListener('click', () => this.copyRoomCode());
+            }
+            if (this.$btnRenameSelf) {
+                this.$btnRenameSelf.addEventListener('click', () => this._openRenameDialog());
+            }
+            if (this.$renameCancelBtn) {
+                this.$renameCancelBtn.addEventListener('click', () => this._closeRenameDialog());
+            }
+            if (this.$renameResetBtn) {
+                this.$renameResetBtn.addEventListener('click', () => {
+                    try { localStorage.removeItem(PREFERRED_NAME_STORAGE_KEY); } catch (e) { /* ignore */ }
+                    Events.fire('set-display-name', { name: '' });
+                    this._closeRenameDialog();
+                });
+            }
+            if (this.$renameForm) {
+                this.$renameForm.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    const raw = this.$renameInput ? this.$renameInput.value.trim() : '';
+                    if (typeof this._applyRename === 'function') {
+                        this._applyRename(raw);
+                    } else {
+                        try {
+                            if (raw) localStorage.setItem(PREFERRED_NAME_STORAGE_KEY, raw);
+                            else localStorage.removeItem(PREFERRED_NAME_STORAGE_KEY);
+                        } catch (err) { /* ignore */ }
+                        Events.fire('set-display-name', { name: raw });
+                        this._closeRenameDialog();
+                    }
+                });
+            }
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    this.closeRoomModal();
+                    this._closeLeaveConfirm();
+                    this.hideQr();
+                }
+            });
+        }
+
+        _bindEvents() {
+            Events.on('room-joined', (e) => this._onRoomJoined(e.detail));
+            Events.on('room-members', (e) => this._onRoomMembers(e.detail));
+            Events.on('room-left', (e) => this._onRoomLeft(e.detail));
+            Events.on('room-error', (e) => this._onRoomError(e.detail));
+            Events.on('ws-open', () => this._flushPendingJoin());
+            Events.on('file-received', () => this.hideQr());
+            Events.on('text-received', () => this.hideQr());
+        }
+
+        openRoomModal(focusInput) {
+            if (this._code) return; // 房内禁止打开创建/加入/扫码弹窗
+            if (!this.$roomModal) return;
+            this.$roomModal.hidden = false;
+            requestAnimationFrame(() => this.$roomModal.classList.add('open'));
+            this._probeLastRoomForModal();
+            if (focusInput && this.$roomCodeInput) {
+                setTimeout(() => this.$roomCodeInput.focus(), 80);
+            }
+        }
+
+        closeRoomModal() {
+            if (!this.$roomModal) return;
+            this.$roomModal.classList.remove('open');
+            setTimeout(() => {
+                if (!this.$roomModal.classList.contains('open')) {
+                    this.$roomModal.hidden = true;
+                }
+            }, 180);
+        }
+
+        _submitJoinInput() {
+            if (this._code) return;
+            const code = normalizeCode(this.$roomCodeInput ? this.$roomCodeInput.value : '');
+            if (!ROOM_CODE_RE.test(code)) {
+                Events.fire('notify-user', '请输入 6 位有效房间码');
+                if (this.$roomCodeInput) this.$roomCodeInput.focus();
+                return;
+            }
+            this.closeRoomModal();
+            this.joinByCode(code, true);
+        }
+
+        joinByCode(rawCode, isManual) {
+            const code = normalizeCode(rawCode);
+            if (!ROOM_CODE_RE.test(code)) {
+                Events.fire('notify-user', '房间码格式无效');
+                return;
+            }
+            if (this._code && this._code === code) {
+                Events.fire('notify-user', '已在房间 ' + code + ' 中');
+                return;
+            }
+            // 已在另一房间时：先干净退房再入新房，杜绝状态错乱
+            if (this._code && this._code !== code) {
+                if (this._hasActiveTransfer()) {
+                    Events.fire('notify-user', '当前正在传输中，请先完成或取消传输后再切换房间');
+                    return;
+                }
+                this._switchPendingCode = code;
+                this._server.sendRoomLeave();
+                return;
+            }
+            this._dispatchJoin(code, isManual ? 'room' : 'url');
+        }
+
+        _dispatchJoin(code, source) {
+            if (!this._server) return;
+            if (this._scheduler) {
+                if (source === 'room') {
+                    this._scheduler.allowManualJoin(code);
+                }
+                const res = this._scheduler.scheduleJoin(code, source || 'room', (c) => this._server.sendRoomJoin(c));
+                if (res && !res.dispatched && res.reason === 'transport_not_ready') {
+                    this._pendingJoinCode = code;
+                }
+            } else {
+                if (!this._server.sendRoomJoin(code)) {
+                    this._pendingJoinCode = code;
+                }
+            }
+        }
+
+        _hasActiveTransfer() {
+            try {
+                if (this._server && typeof this._server._hasActiveTransfer === 'function' && this._server._hasActiveTransfer()) {
+                    return true;
+                }
+                if (window.v2TransferTracker && window.v2TransferTracker.getActiveCount() > 0) {
+                    return true;
+                }
+            } catch (e) { /* ignore */ }
+            return false;
+        }
+
+        _requestLeaveRoom() {
+            if (!this._code) return;
+            const busy = this._hasActiveTransfer();
+            if (busy || this._memberCount > 1) {
+                if (this.$leaveConfirmText) {
+                    this.$leaveConfirmText.textContent = busy
+                        ? '当前有传输正在进行，退出房间将中断传输。'
+                        : '当前房间共有 ' + this._memberCount + ' 台设备，退出后将断开连接。';
+                }
+                if (this.$leaveConfirmModal) {
+                    this.$leaveConfirmModal.hidden = false;
+                    requestAnimationFrame(() => this.$leaveConfirmModal.classList.add('open'));
+                }
+                return;
+            }
+            this.leaveRoom();
+        }
+
+        _closeLeaveConfirm() {
+            if (!this.$leaveConfirmModal) return;
+            this.$leaveConfirmModal.classList.remove('open');
+            setTimeout(() => {
+                if (!this.$leaveConfirmModal.classList.contains('open')) {
+                    this.$leaveConfirmModal.hidden = true;
+                }
+            }, 180);
+        }
+
+        leaveRoom() {
+            if (!this._code) return;
+            this.hideQr();
+            this._switchPendingCode = null;
+            clearLastRoom();
+            this._server.sendRoomLeave();
+        }
+
+        showQr() {
+            if (!this._code || !this.$qrDialog || !this.$qrImage) return;
+            const link = location.origin + '/?room=' + this._code;
+            try {
+                const qr = window.qrcode(0, 'M');
+                qr.addData(link);
+                qr.make();
+                // ISO/IEC 18004 严格 4 模块纯白静区（8px * 4 = 32px）
+                this.$qrImage.src = qr.createDataURL(8, 32);
+            } catch (e) { /* ignore */ }
+            if (this.$qrCodeDisplay) {
+                this.$qrCodeDisplay.textContent = this._code.split('').join(' ');
+            }
+            this._updateQrMeta();
+            this.$qrDialog.setAttribute('show', '1');
+        }
+
+        hideQr() {
+            if (this.$qrDialog) this.$qrDialog.removeAttribute('show');
+        }
+
+        copyInviteLink() {
+            if (!this._code) return;
+            const link = location.origin + '/?room=' + this._code;
+            copyTextSafe(link).then(() => Events.fire('notify-user', '已复制房间链接'));
+        }
+
+        copyRoomCode() {
+            if (!this._code) return;
+            copyTextSafe(this._code).then(() => Events.fire('notify-user', '已复制房间码 ' + this._code));
+        }
+
+        _handleUrlRoom() {
+            try {
+                const params = new URLSearchParams(location.search);
+                const raw = params.get('room');
+                if (!raw) return;
+                const code = normalizeCode(raw);
+                if (!ROOM_CODE_RE.test(code)) {
+                    stripRoomQueryFromUrl();
+                    return;
+                }
+                this._pendingJoinCode = code;
+                this._flushPendingJoin();
+            } catch (e) { /* ignore */ }
+        }
+
+        _flushPendingJoin() {
+            if (!this._pendingJoinCode) return;
+            if (!this._server || typeof this._server._isConnected !== 'function' || !this._server._isConnected()) return;
+            const code = this._pendingJoinCode;
+            this._pendingJoinCode = null;
+            this.joinByCode(code, false);
+        }
+
+        _probeLastRoomForModal() {
+            if (this._code || !this.$rejoinBanner) {
+                if (this.$rejoinBanner) this.$rejoinBanner.hidden = true;
+                return;
+            }
+            const last = readLastRoom();
+            if (!last) {
+                this.$rejoinBanner.hidden = true;
+                return;
+            }
+            const probe = (this._scheduler && typeof this._scheduler.probeRoomStatus === 'function')
+                ? this._scheduler.probeRoomStatus(last.code)
+                : fetch('/api/room-status?code=' + encodeURIComponent(last.code)).then((r) => r.json());
+            probe.then((res) => {
+                if (this._code) {
+                    this.$rejoinBanner.hidden = true;
+                    return;
+                }
+                if (res && res.exists) {
+                    if (this.$rejoinRoomCode) this.$rejoinRoomCode.textContent = last.code;
+                    this.$rejoinBanner.hidden = false;
+                } else {
+                    clearLastRoom();
+                    this.$rejoinBanner.hidden = true;
+                }
+            }).catch(() => {
+                this.$rejoinBanner.hidden = true;
+            });
+        }
+
+        _onRoomJoined(data) {
+            if (!data || !data.code) return;
+            this._code = data.code;
+            this._memberCount = data.memberCount || 1;
+            this._maxPeers = data.maxPeers || 100;
+            this._expiresAt = data.expiresAt || null;
+            this._ownerPeerId = data.ownerPeerId || null;
+            this._pendingJoinCode = null;
+            if (this._scheduler) {
+                this._scheduler.onRoomJoined(this._code, data.serverNow, window);
+            }
+            saveLastRoom(this._code, this._expiresAt);
+            stripRoomQueryFromUrl();
+            this.closeRoomModal();
+            this._render();
+            this._startCountdown();
+            Events.fire('room-owner-changed', { ownerPeerId: this._ownerPeerId, code: this._code });
+            Events.fire('v3-room-state', { inRoom: true, code: this._code, memberCount: this._memberCount });
+        }
+
+        _onRoomMembers(data) {
+            if (!data || !this._code) return;
+            if (typeof data.memberCount === 'number') this._memberCount = data.memberCount;
+            if (typeof data.maxPeers === 'number') this._maxPeers = data.maxPeers;
+            if ('expiresAt' in data) this._expiresAt = data.expiresAt || null;
+            if ('ownerPeerId' in data) {
+                this._ownerPeerId = data.ownerPeerId || null;
+                Events.fire('room-owner-changed', { ownerPeerId: this._ownerPeerId, code: this._code });
+            }
+            if (this._scheduler && data.serverNow) this._scheduler.syncServerClock(data.serverNow);
+            saveLastRoom(this._code, this._expiresAt);
+            this._render();
+            this._startCountdown();
+        }
+
+        _onRoomLeft(data) {
+            const nextCode = this._switchPendingCode;
+            this._switchPendingCode = null;
+            this._code = null;
+            this._expiresAt = null;
+            this._memberCount = 1;
+            this._ownerPeerId = null;
+            this._stopCountdown();
+            this.hideQr();
+            this._closeLeaveConfirm();
+            stripRoomQueryFromUrl();
+            if (data && data.reason === 'expired') {
+                clearLastRoom();
+                Events.fire('notify-user', '房间已过期，已回到局域网模式');
+            }
+            this._render();
+            Events.fire('room-owner-changed', { ownerPeerId: null, code: null });
+            Events.fire('v3-room-state', { inRoom: false, code: null, memberCount: 0 });
+            if (nextCode) {
+                this._dispatchJoin(nextCode, 'room');
+            }
+        }
+
+        _onRoomError(data) {
+            const code = data && data.code;
+            if (this._scheduler) this._scheduler.onRoomError(code, data && data.roomCode, window);
+            if (code === 'ROOM_NOT_FOUND') {
+                clearLastRoom();
+                stripRoomQueryFromUrl();
+                if (this.$rejoinBanner) this.$rejoinBanner.hidden = true;
+                Events.fire('notify-user', '房间不存在或已过期');
+            } else if (code === 'ROOM_FULL') {
+                Events.fire('notify-user', '房间已满（上限 ' + this._maxPeers + ' 台设备）');
+            } else if (code === 'RATE_LIMITED') {
+                Events.fire('notify-user', '操作过于频繁，请稍后再试');
+            } else {
+                Events.fire('notify-user', (data && data.message) || '加入房间失败');
+            }
+        }
+
+        _render() {
+            const inRoom = !!this._code;
+            if (this.$btnOpenRoomModal) this.$btnOpenRoomModal.hidden = inRoom;
+            if (this.$btnRoomPill) this.$btnRoomPill.hidden = !inRoom;
+            if (this.$btnLeaveRoom) this.$btnLeaveRoom.hidden = !inRoom;
+
+            // 双重锁定：在房内 100% 隐藏创建、加入、扫码全部入口
+            if (this.$btnCreateRoom) this.$btnCreateRoom.hidden = inRoom;
+            if (this.$btnJoinConfirm) this.$btnJoinConfirm.hidden = inRoom;
+            if (this.$btnScanQr) this.$btnScanQr.hidden = inRoom;
+            if (inRoom && this.$roomModal) {
+                this.$roomModal.classList.remove('open');
+                this.$roomModal.hidden = true;
+            }
+
+            if (inRoom) {
+                if (this.$roomCodeValue) this.$roomCodeValue.textContent = this._code;
+                if (this.$roomMemberCount) this.$roomMemberCount.textContent = String(this._memberCount);
+                this._updateQrMeta();
+            } else {
+                if (this.$roomCountdown) this.$roomCountdown.hidden = true;
+            }
+        }
+
+        _updateQrMeta() {
+            if (!this.$qrMeta || !this._code) return;
+            let text = '成员 ' + this._memberCount + '/' + this._maxPeers;
+            if (this._expiresAt && this._memberCount <= 1) {
+                const now = this._scheduler ? this._scheduler.nowServer() : Date.now();
+                const rem = this._expiresAt - now;
+                if (rem > 0) text += ' · 剩余 ' + formatCountdown(rem);
+            }
+            this.$qrMeta.textContent = text;
+        }
+
+        _startCountdown() {
+            this._stopCountdown();
+            if (!this._code || !this._expiresAt || this._memberCount > 1) {
+                if (this.$roomCountdown) this.$roomCountdown.hidden = true;
+                return;
+            }
+            const tick = () => {
+                if (!this._code || !this._expiresAt || this._memberCount > 1) {
+                    if (this.$roomCountdown) this.$roomCountdown.hidden = true;
+                    this._stopCountdown();
+                    return;
+                }
+                const now = this._scheduler ? this._scheduler.nowServer() : Date.now();
+                const rem = this._expiresAt - now;
+                if (rem <= 0) {
+                    if (this.$roomCountdown) this.$roomCountdown.hidden = true;
+                    this._stopCountdown();
+                    return;
+                }
+                if (this.$roomCountdown) {
+                    this.$roomCountdown.textContent = formatCountdown(rem);
+                    this.$roomCountdown.hidden = false;
+                }
+                this._updateQrMeta();
+            };
+            tick();
+            this._countdownTimer = setInterval(tick, 1000);
+        }
+
+        _stopCountdown() {
+            if (this._countdownTimer) {
+                clearInterval(this._countdownTimer);
+                this._countdownTimer = null;
+            }
+        }
+
+        _openRenameDialog() {
+            if (!this.$renameDialog) return;
+            const cur = document.getElementById('displayName');
+            if (this.$renameInput) {
+                let stored = '';
+                try { stored = localStorage.getItem(PREFERRED_NAME_STORAGE_KEY) || ''; } catch (e) { /* ignore */ }
+                this.$renameInput.value = stored || (cur ? cur.textContent.trim() : '');
+                this.$renameInput.dispatchEvent(new Event('input'));
+            }
+            if (typeof this.$renameDialog.showModal === 'function') {
+                if (!this.$renameDialog.open) this.$renameDialog.showModal();
+            } else {
+                this.$renameDialog.setAttribute('open', '1');
+            }
+        }
+
+        _closeRenameDialog() {
+            if (!this.$renameDialog) return;
+            if (typeof this.$renameDialog.close === 'function' && this.$renameDialog.open) {
+                this.$renameDialog.close();
+            } else {
+                this.$renameDialog.removeAttribute('open');
+            }
         }
     }
 
-    setMemberCount(count) {
-        this._memberCount = count;
-        this._render();
-    }
-}
-
-window.RoomController = RoomController;
+    window.RoomController = RoomController;
+})();

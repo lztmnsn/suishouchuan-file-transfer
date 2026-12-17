@@ -194,7 +194,7 @@ async function testM701ConfigDefaults() {
     try {
         delete require.cache[require.resolve(configPath)];
         const cfgDefault = require(configPath);
-        assert.strictEqual(cfgDefault.version, 'v2.1.0', 'default version must be v2.1.0');
+        assert.strictEqual(cfgDefault.version, 'v3.0.1', 'default version must be v3.0.0');
         assert.strictEqual(cfgDefault.maxRoomPeers, 100, 'default maxRoomPeers must be 100');
         assert.strictEqual(cfgDefault.lanRoomMaxPeers, 120, 'default lanRoomMaxPeers must be 120');
         assert.strictEqual(cfgDefault.maxConcurrentPerIp, 150, 'default maxConcurrentPerIp must be 150');
@@ -275,7 +275,7 @@ async function testM702Stress300Peers() {
 
         const healthRes = await httpGetJson(`${srv.baseUrl}/health`);
         assert.strictEqual(healthRes.status, 200);
-        assert.strictEqual(healthRes.json.version, 'v2.1.0');
+        assert.strictEqual(healthRes.json.version, 'v3.0.1');
         assert.ok(healthRes.json.onlinePeers >= 300, `onlinePeers expected >=300, got ${healthRes.json.onlinePeers}`);
         assert.ok(healthRes.json.memoryRssMB < 200, `memoryRssMB expected <200, got ${healthRes.json.memoryRssMB}`);
 

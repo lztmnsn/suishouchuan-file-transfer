@@ -114,11 +114,7 @@ async function runTests() {
 
     // M4-03: Visual polish fixes (#V1 z-index <= 9, #V3 no --hint-bg dark pollution)
     {
-        const css = readText('client/styles/ux-v2-airdrop.css');
-        assert(
-            css.includes('M4_VISUAL_POLISH_START'),
-            'ux-v2-airdrop.css must include M4_VISUAL_POLISH_START block'
-        );
+        const css = readText('client/styles/v3-apple.css');
         const dockMatch = css.match(/#v2TransferDock\s*\{[^}]*z-index:\s*(\d+)/);
         assert(dockMatch, '#v2TransferDock z-index rule must exist');
         assert(Number(dockMatch[1]) <= 9, `#v2TransferDock z-index must be <= 9, got ${dockMatch[1]}`);
@@ -152,11 +148,11 @@ async function runTests() {
         const checklist = readText('docs/v2.0.0-release-checklist.md');
         const manual = readText('docs/随手传核心底层原理与答辩应答手册.md');
 
-        // M7_DYNAMIC_VER_CHECK: 动态提取 server/config.js 的 v2.x.x 版本并校验三处同源
-        const verM = cfg.match(/['"](v2\.\d+\.\d+(?:-[a-z0-9.]+)?)['"]/);
-        assert(verM, 'server/config.js must declare v2.x.x version');
+        // M7_DYNAMIC_VER_CHECK: 动态提取 server/config.js 的版本并校验三处同源
+        const verM = cfg.match(/['"](v[23]\.\d+\.\d+(?:-[a-z0-9.]+)?)['"]/);
+        assert(verM, 'server/config.js must declare valid version');
         const curVer = verM[1];
-        assert(html.includes('版本 ' + curVer), 'index.html version must match ' + curVer);
+        assert(html.includes(curVer), 'index.html version must match ' + curVer);
         assert(sw.includes('suishouchuan-' + curVer), 'service-worker CACHE_NAME must match ' + curVer);
         assert(changelog.includes('## v2.0.0'), 'CHANGELOG must include v2.0.0');
         assert(checklist.includes('v1.1.0-freeze'), 'release checklist must include rollback to v1.1.0-freeze');

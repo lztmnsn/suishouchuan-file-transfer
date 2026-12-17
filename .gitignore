@@ -11,5 +11,6 @@ docs_archive/
 evidence/
 deliverables/
 out/
+*.log
 .DS_Store
 Thumbs.db

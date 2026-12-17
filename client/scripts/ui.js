@@ -23,8 +23,10 @@ const PATH_LABELS = {
 Events.on('display-name', e => {
     const me = e.detail.message;
     const $displayName = $('displayName');
-    $displayName.textContent = '你在这台设备上显示为 ' + me.displayName;
-    $displayName.title = me.deviceName;
+    if ($displayName) {
+        $displayName.textContent = me.displayName;
+        $displayName.title = me.deviceName || me.displayName;
+    }
 });
 
 class PeersUI {
@@ -265,7 +267,10 @@ class PeerUI {
 
     html() {
         return `
-            <label class="column center" title="单击发送文件，右键发送文字">
+            <span class="v3-peer-check" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </span>
+            <label class="column center" title="点击发送文件或文字">
                 <input type="file" multiple>
                 <div class="v2-peer-avatar">
                     <x-icon shadow="1">
@@ -277,7 +282,6 @@ class PeerUI {
                     </div>
                 </div>
                 <div class="v2-peer-name-row">
-                    <span class="v2-status-dot" aria-hidden="true"></span>
                     <div class="name font-subheading"></div><span class="v2-owner-badge" aria-label="房主">房主</span>
                 </div>
             </label>`;
@@ -318,9 +322,8 @@ class PeerUI {
         el.addEventListener('dragend', e => this._onDragEnd(e));
         el.addEventListener('dragleave', e => this._onDragEnd(e));
         el.addEventListener('dragover', e => this._onDragOver(e));
+        // send text on desktop right click (long-press reserved for V3 multi-select)
         el.addEventListener('contextmenu', e => this._onRightClick(e));
-        el.addEventListener('touchstart', e => this._onTouchStart(e));
-        el.addEventListener('touchend', e => this._onTouchEnd(e));
         Events.on('dragover', e => e.preventDefault());
         Events.on('drop', e => e.preventDefault());
     }
@@ -410,11 +413,6 @@ class PeerUI {
         this.$el.dataset.pathText = text;
         if (!this._pathNotified) {
             this._pathNotified = true;
-            if (detail.mode === 'lan') {
-                Events.fire('notify-user', '当前为局域网直连，传输最快');
-            } else {
-                Events.fire('notify-user', '当前为跨网传输，可在「更多 → 连接透视」中查看或切换方式');
-            }
         }
     }
 
@@ -675,49 +673,59 @@ class ReceiveDialog extends Dialog {
     }
 
     _setupDirectSaveButton(file) {
-        const canDirect = typeof window.showSaveFilePicker === 'function' && window.isSecureContext !== false;
-        let btn = this.$el.querySelector('#btnDirectSaveDisk');
-        if (!canDirect || !file || !file.blob) {
-            if (btn) btn.hidden = true;
-            return;
-        }
-        if (!btn) {
-            const dl = this.$el.querySelector('#download');
-            if (!dl || !dl.parentElement) return;
-            btn = document.createElement('button');
-            btn.type = 'button';
-            btn.id = 'btnDirectSaveDisk';
-            btn.className = 'button v2-direct-save-btn';
-            btn.textContent = '直接保存到本地';
-            dl.parentElement.insertBefore(btn, dl);
-        }
-        btn.hidden = false;
-        btn.disabled = false;
-        btn.onclick = async () => {
-            btn.disabled = true;
-            btn.textContent = '正在写入磁盘…';
-            try {
-                const handle = await window.showSaveFilePicker({ suggestedName: file.name || 'download.bin' });
+        // V3.0 零选择哲学：合并为唯一「保存」按钮，>=64 MiB 大文件桌面自动流式直存硬盘，<64 MiB 一键标准下载
+        const $a = this.$el.querySelector('#download');
+        if (!$a) return;
+        const LARGE_PICKER_THRESHOLD = 64 * 1024 * 1024;
+        const isLarge = !!(file && file.size >= LARGE_PICKER_THRESHOLD);
+        const canDirect = isLarge && typeof window.showSaveFilePicker === 'function' && window.isSecureContext !== false && file && file.blob;
+        $a.textContent = '保存';
+        if ($a.dataset) $a.dataset.saving = '0';
+
+        $a.onclick = (ev) => {
+            if ($a.dataset && $a.dataset.saving === '1') {
+                ev.preventDefault();
+                return;
+            }
+            if (!canDirect) {
+                this._releaseObjectUrl(isLarge || !!(file && file.opfsTempName));
+                setTimeout(() => {
+                    if (this.$el && this.$el.hasAttribute('show')) this.hide();
+                }, 0);
+                return;
+            }
+            ev.preventDefault();
+            if ($a.dataset) $a.dataset.saving = '1';
+            $a.textContent = '正在保存…';
+            // 同步首步触发 showSaveFilePicker 以保住 Transient User Activation
+            const pickerPromise = window.showSaveFilePicker({ suggestedName: file.name || 'download.bin' });
+            pickerPromise.then(async (handle) => {
                 const writable = await handle.createWritable();
-                if (typeof file.blob.stream === 'function') {
+                if (file.blob && typeof file.blob.stream === 'function') {
                     await file.blob.stream().pipeTo(writable);
                 } else {
                     await writable.write(file.blob);
                     await writable.close();
                 }
-                Events.fire('notify-user', '已直接保存到本地磁盘');
                 if (typeof file.releaseTempFile === 'function') {
-                    file.releaseTempFile().catch(() => {});
+                    await file.releaseTempFile();
                 }
+                Events.fire('notify-user', `已保存：${file.name}`);
+                if ($a.dataset) $a.dataset.saving = '0';
+                $a.textContent = '保存';
                 this.hide();
-            } catch (err) {
-                if (!err || err.name !== 'AbortError') {
-                    Events.fire('notify-user', '直存失败，请点击常规保存按钮');
-                }
-            } finally {
-                btn.disabled = false;
-                btn.textContent = '直接保存到本地';
-            }
+            }).catch((err) => {
+                if ($a.dataset) $a.dataset.saving = '0';
+                $a.textContent = '保存';
+                if (err && err.name === 'AbortError') return;
+                // 降级为标准浏览器下载（如无头或权限受限环境）
+                $a.onclick = null;
+                this._releaseObjectUrl(true);
+                $a.click();
+                setTimeout(() => {
+                    if (this.$el && this.$el.hasAttribute('show')) this.hide();
+                }, 0);
+            });
         };
     }
 
@@ -725,17 +733,19 @@ class ReceiveDialog extends Dialog {
         const $a = this.$el.querySelector('#download');
         const rawMime = String(file.mime || '').split(';')[0].trim().toLowerCase();
         const isSvg = rawMime === 'image/svg+xml' || /\.svg$/i.test(String(file.name || ''));
-        this._releaseObjectUrl();
+        const isLargeOrOpfs = !!(file && (file.size >= 64 * 1024 * 1024 || file.opfsTempName));
+        this._releaseObjectUrl(isLargeOrOpfs);
         // SVG 下载 Blob 强制降级为 application/octet-stream，禁止浏览器内联执行脚本（B-03）
         const downloadBlob = isSvg ? new Blob([file.blob], { type: 'application/octet-stream' }) : file.blob;
         this._objectUrl = URL.createObjectURL(downloadBlob);
         $a.href = this._objectUrl;
         $a.download = file.name;
+        $a.onclick = null;
 
         if (this._autoDownload()) {
             /* M4_AUTODOWNLOAD_DEQUEUE */
             $a.click();
-            this._releaseObjectUrl();
+            this._releaseObjectUrl(isLargeOrOpfs);
             if (this._filesQueue && this._filesQueue.length > 0) {
                 setTimeout(() => {
                     try { this._dequeueFile(); } catch (_) {}
@@ -766,7 +776,7 @@ class ReceiveDialog extends Dialog {
                 if (seq !== this._previewSeq) return;
                 $img.hidden = true;
                 $fallback.hidden = false;
-                $fallback.textContent = '当前浏览器无法预览此格式（' + mime + '），请点「保存」后用系统相册打开';
+                $fallback.textContent = '暂不支持预览此图片格式（' + mime + '），请点击「保存」查看';
             };
             $img.onerror = fail;
             if (typeof $img.decode === 'function') {
@@ -781,7 +791,7 @@ class ReceiveDialog extends Dialog {
         this.$el.querySelector('#fileSize').textContent = this._formatFileSize(file.size);
         this.show();
 
-        // M3: 桌面 Chromium 提供可选「直接保存到本地」流式直写按钮（仅用户手势触发，零二次内存拷贝）
+        // V3.0 智能单钮保存（<64 MiB 一键下载 / >=64 MiB 桌面自动流式直存硬盘）
         this._setupDirectSaveButton(file);
 
         if (window.isDownloadSupported) return;
@@ -1037,7 +1047,9 @@ class Snapdrop {
             window.qrScanner = new QrScanner();
             fetch('/health').then(r => r.json()).then(data => {
                 const $v = document.getElementById('appVersion');
-                if ($v) $v.textContent = '版本 ' + data.version;
+                if ($v && data && data.version) $v.textContent = data.version;
+                const $aboutVer = document.getElementById('v3AboutVersion');
+                if ($aboutVer && data && data.version) $aboutVer.textContent = data.version;
             }).catch(() => {});
         });
     }

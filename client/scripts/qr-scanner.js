@@ -45,7 +45,18 @@ class QrScanner {
 
     _bind() {
         const btn = document.getElementById('btnScanQr');
-        if (btn) btn.addEventListener('click', () => this.open());
+        if (btn) {
+            btn.addEventListener('click', () => {
+                if (window.roomController && window.roomController._code) {
+                    Events.fire('notify-user', '已在房间内，请先退出当前房间');
+                    return;
+                }
+                if (window.roomController && typeof window.roomController.closeRoomModal === 'function') {
+                    window.roomController.closeRoomModal();
+                }
+                this.open();
+            });
+        }
         const closeBtn = document.getElementById('btnScanQrClose');
         if (closeBtn) closeBtn.addEventListener('click', () => this.close());
         const fileInput = document.getElementById('qrFileInput');

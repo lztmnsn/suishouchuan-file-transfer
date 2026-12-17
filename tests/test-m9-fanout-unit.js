@@ -193,15 +193,17 @@ function runTests() {
     test('M9-06: static contracts for index.html, service-worker.js, ux-fanout.js and CSS', () => {
         const html = fs.readFileSync(path.join(ROOT, 'client/index.html'), 'utf8');
         const sw = fs.readFileSync(path.join(ROOT, 'client/service-worker.js'), 'utf8');
-        const css = fs.readFileSync(path.join(ROOT, 'client/styles/ux-v2-airdrop.css'), 'utf8');
+        const css = fs.readFileSync(path.join(ROOT, 'client/styles/v3-apple.css'), 'utf8');
         const fanoutUi = fs.readFileSync(path.join(ROOT, 'client/scripts/ux-fanout.js'), 'utf8');
         const cfg = fs.readFileSync(path.join(ROOT, 'server/config.js'), 'utf8');
 
-        assert.ok(cfg.includes("'v2.1.0'"), 'server/config.js must remain v2.1.0');
-        assert.ok(html.includes('版本 v2.1.0'), 'client/index.html must remain v2.1.0');
-        assert.ok(sw.includes("CACHE_NAME = 'suishouchuan-v2.1.0'"), 'SW CACHE_NAME must remain v2.1.0');
+        assert.ok(cfg.includes("'v3.0.1'"), 'server/config.js must be v3.0.0');
+        assert.ok(html.includes('v3.0.1'), 'client/index.html must be v3.0.0');
+        assert.ok(sw.includes("CACHE_NAME = 'suishouchuan-v3.0.1'"), 'SW CACHE_NAME must be suishouchuan-v3.0.0');
 
-        assert.ok(html.includes('<x-peers class="center"></x-peers>\n    <x-no-peers') ||
+        assert.ok(html.includes('<x-peers class="center"></x-peers>\n        <x-no-peers') ||
+            html.includes('<x-peers class="center"></x-peers>\r\n        <x-no-peers') ||
+            html.includes('<x-peers class="center"></x-peers>\n    <x-no-peers') ||
             html.includes('<x-peers class="center"></x-peers>\r\n    <x-no-peers'),
             '<x-peers> and <x-no-peers> must remain adjacent siblings');
 
@@ -212,9 +214,9 @@ function runTests() {
 
         assert.ok(fanoutUi.includes("fireEvent('files-selected'"), 'ux-fanout.js must fire real files-selected event');
         assert.ok(fanoutUi.includes("fireEvent('send-text'"), 'ux-fanout.js must fire send-text event');
-        assert.ok(css.includes('M9_FANOUT_AND_RX_BUTTONS_START'), 'CSS must include M9 section');
-        assert.ok(css.includes('x-dialog#receiveDialog x-paper .row-reverse > #btnDirectSaveDisk'), 'CSS must style #btnDirectSaveDisk');
-        assert.ok(css.includes('x-dialog#receiveDialog x-paper .row-reverse > a#download'), 'CSS must style #download');
+        assert.ok(css.includes('.v2-fanout-bar'), 'v3-apple.css must include .v2-fanout-bar');
+        assert.ok(css.includes('.v3-peer-check'), 'v3-apple.css must include .v3-peer-check');
+        assert.ok(html.includes('id="download"'), 'index.html must include #download');
     });
 
     console.log(`ALL_M9_FANOUT_UNIT_PASS (${passed}/${passed})`);

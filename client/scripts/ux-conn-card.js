@@ -248,6 +248,11 @@ function __v2QueryPathBadge(root) {
         const btnProbe = backdrop.querySelector('#btnConnProbe');
         const btnRefresh = backdrop.querySelector('#btnConnRefresh');
         const modeBtns = Array.from(backdrop.querySelectorAll('.ux-conn-mode-btn'));
+        const modeSection = backdrop.querySelector('.ux-conn-mode-section');
+        const modeBar = backdrop.querySelector('.ux-conn-modes');
+        // V3.0 零选择哲学：开发者诊断面板只读展示，隐藏手动连接模式选择器
+        if (modeSection) modeSection.hidden = true;
+        if (modeBar) modeBar.hidden = true;
 
         function syncPeerCardSelect(peerId, requestedMode) {
             const peerEl = peerId ? document.getElementById(peerId) : null;
@@ -374,7 +379,56 @@ function __v2QueryPathBadge(root) {
         }
 
         function openConnCard(peerId) {
-            if (!peerId || !document.getElementById(peerId)) return;
+            /* V301_STANDBY_DIAG */
+            if (!peerId || !document.getElementById(peerId)) {
+                stopPolling();
+                lastFocused = document.activeElement;
+                activePeerId = null;
+                const setTxt = (id, v) => { const n = document.getElementById(id); if (n) n.textContent = v; };
+                setTxt('connCardPeerName', '本机网络与信令诊断');
+                const badge = document.getElementById('connCardStageBadge');
+                if (badge) { badge.textContent = '待机就绪'; badge.className = 'ux-conn-stage-badge tone-idle'; }
+                setTxt('connCardUpdatedAgo', '刚刚采样');
+                setTxt('connCardHeadline', '当前附近暂无对端设备');
+                const pp = document.getElementById('connCardPrivacyPill');
+                if (pp) { pp.textContent = '全程 DTLS 加密'; pp.className = 'ux-conn-privacy-pill kind-pending'; }
+                setTxt('connCardPrinciple', '信令连接与跨网 ICE 服务已就绪；当同 Wi-Fi 或跨网房间发现对端设备后，可查看实时 RTT、NAT 候选对与通道流量。');
+                const notice = document.getElementById('connCardModeNotice');
+                if (notice) { notice.hidden = true; notice.textContent = ''; }
+                setTxt('connCardRtt', '—');
+                const rq = document.getElementById('connCardRttQuality');
+                if (rq) { rq.textContent = '等待对端'; rq.className = 'ux-rtt-pill level-unknown'; }
+                setTxt('connCardProtocol', window.isSecureContext ? 'HTTPS 安全上下文' : '本地上下文');
+                setTxt('connCardCandidates', '等待发现设备并建立数据通道');
+                setTxt('connCardTraffic', '—');
+                setTxt('connCardChannels', '待建立（独立控制通道就绪）');
+                let iceDesc = '跨网 ICE 配置加载中';
+                try {
+                    const cfg = window.IceConfigManager && window.IceConfigManager.getCached ? window.IceConfigManager.getCached() : null;
+                    if (cfg && Array.isArray(cfg.iceServers)) {
+                        const urls = cfg.iceServers.reduce((a, s) => a.concat(Array.isArray(s.urls) ? s.urls : (s.urls ? [s.urls] : [])), []);
+                        const stunN = urls.filter(u => /^stun:/i.test(u)).length;
+                        const turnN = urls.filter(u => /^turns?:/i.test(u)).length;
+                        iceDesc = '跨网兜底就绪 · ' + stunN + ' 个 STUN · ' + turnN + ' 个 TURN';
+                    }
+                } catch (_) {}
+                setTxt('connCardIce', iceDesc);
+                if (panel) {
+                    panel.dataset.stage = 'idle';
+                    panel.dataset.tone = 'idle';
+                    panel.dataset.privacyClean = '1';
+                }
+                if (btnProbe) btnProbe.disabled = true;
+                if (btnRefresh) btnRefresh.disabled = true;
+                backdrop.hidden = false;
+                requestAnimationFrame(() => backdrop.classList.add('open'));
+                if (btnClose && typeof btnClose.focus === 'function') {
+                    btnClose.focus({ preventScroll: true });
+                }
+                return;
+            }
+            if (btnProbe) btnProbe.disabled = false;
+            if (btnRefresh) btnRefresh.disabled = false;
             lastFocused = document.activeElement;
             activePeerId = peerId;
             backdrop.hidden = false;
@@ -458,7 +512,9 @@ function __v2QueryPathBadge(root) {
         if (typeof Events !== 'undefined' && Events && typeof Events.on === 'function') {
             Events.on('ux-open-conn-card', e => {
                 const peerId = e && e.detail && e.detail.peerId;
-                if (peerId) openConnCard(peerId);
+                if (peerId || (e && e.detail && e.detail.debugMode)) {
+                    openConnCard(peerId || null);
+                }
             });
             Events.on('connection-path', e => {
                 const detail = e && e.detail;
@@ -515,6 +571,9 @@ function __v2QueryPathBadge(root) {
     function initRoomShareCard() {
         const model = getModel();
         const qrDialog = document.getElementById('qrDialog');
+        if (!qrDialog || document.getElementById('v3QrCard')) {
+            return { getModel: () => null };
+        }
         const qrPaper = qrDialog ? qrDialog.querySelector('x-paper') : null;
         const qrImage = document.getElementById('qrImage');
         const qrBg = qrDialog ? qrDialog.querySelector('x-background') : null;
@@ -684,19 +743,26 @@ function __v2QueryPathBadge(root) {
         dialog.classList.add('ux-rename-dialog');
         input.setAttribute('maxlength', '40');
 
-        const metaRow = document.createElement('div');
-        metaRow.className = 'ux-rename-meta';
-        metaRow.innerHTML = [
-            '<span id="uxRenameHelper" class="ux-rename-helper"></span>',
-            '<span id="uxRenameCounter" class="ux-rename-counter">0/20</span>',
-        ].join('');
+        let metaRow = form.querySelector('.ux-rename-meta');
+        if (!metaRow) {
+            metaRow = document.createElement('div');
+            metaRow.className = 'ux-rename-meta';
+            metaRow.innerHTML = [
+                '<span id="uxRenameHelper" class="ux-rename-helper"></span>',
+                '<span id="uxRenameCounter" class="ux-rename-counter">0/20</span>',
+            ].join('');
+            input.insertAdjacentElement('afterend', metaRow);
+        }
 
-        const presetsWrap = document.createElement('div');
-        presetsWrap.id = 'uxRenamePresets';
-        presetsWrap.className = 'ux-rename-presets';
-
-        input.insertAdjacentElement('afterend', metaRow);
-        metaRow.insertAdjacentElement('afterend', presetsWrap);
+        let presetsWrap = document.getElementById('uxRenamePresets');
+        if (!presetsWrap) {
+            presetsWrap = document.createElement('div');
+            presetsWrap.id = 'uxRenamePresets';
+            presetsWrap.className = 'ux-rename-presets';
+            metaRow.insertAdjacentElement('afterend', presetsWrap);
+        } else {
+            presetsWrap.innerHTML = '';
+        }
 
         const helperEl = document.getElementById('uxRenameHelper');
         const counterEl = document.getElementById('uxRenameCounter');
@@ -714,7 +780,7 @@ function __v2QueryPathBadge(root) {
         const presetBtns = model.RENAME_PRESETS.map(label => {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'ux-rename-preset';
+            btn.className = 'ux-rename-chip ux-rename-preset';
             btn.textContent = label;
             btn.dataset.preset = label;
             btn.addEventListener('click', () => {

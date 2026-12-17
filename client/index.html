@@ -1,446 +1,411 @@
 <!DOCTYPE html>
-<!--
-  随手传（Suishouchuan）主页面
-  Modified by 网工2402第五组 on 2026-12-06
-  Based on Snapdrop (commit f88d46e, GPL-3.0 License)
-  Changes: 全量中文化；新增房间码栏、二维码与加入房间对话框、传输状态条、关于页合规声明；
-           OPT-1 接入 polish.css / ux-motion.js、viewport-fit=cover、主题切换按钮与全屏拖拽落区；
-           OPT-2B-1 接入 ux-opt2.css / ux-room-guide.js、智能空状态引导与手机/桌面统一操作面板；
-           OPT-2B-2B 接入 ux-opt2b2.css / ux-conn-model.js / ux-conn-card.js 与设备命名 20 码点放宽；
-           OPT-3B 接入 ux-opt3.css / ux-transfer-model.js / transfer-hub.js 与顶栏传输中心入口；
-           OPT-4B 接入 ux-opt4.css / ux-lifecycle-model.js / ux-lifecycle.js、网络自愈横幅、SW 新版刷新胶囊与扫码权限降级面板；
-           15E-2 接入 opfs-stream.js / opfs-bridge.js，零侵入挂载 OPFS 大文件流式落盘与 32MB 滑动信用反压桥接
--->
 <html lang="zh-CN">
 
 <head>
     <meta charset="utf-8">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <!-- 网页应用配置 -->
-    <title>随手传 - 跨设备文件互传</title>
+    <title>随手传</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#2563eb">
-    <meta name="color-scheme" content="dark light">
+    <meta name="theme-color" content="#F5F5F7">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="随手传">
-    <!-- 页面描述 -->
-    <meta name="description" content="打开网页就能在手机、电脑、平板之间互传文件和文字。免安装、免注册，同一网络自动发现，不在同一网络输入房间码配对，文件不在服务器保存。">
-    <meta name="keywords" content="文件传输, 跨设备, 房间码, 点对点, WebRTC">
-    <meta name="author" content="网工2402第五组">
-    <!-- 图标 -->
+    <meta name="description" content="随手传 · 极简跨端文件与文字传输">
     <link rel="icon" sizes="96x96" href="images/favicon-96x96.png">
-    <link rel="shortcut icon" href="images/favicon-96x96.png">
     <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
-    <meta name="msapplication-TileImage" content="images/mstile-150x150.png">
-    <link rel="fluid-icon" type="image/png" href="images/android-chrome-192x192.png">
-    <!-- 资源 -->
-    <link rel="stylesheet" type="text/css" href="styles.css">
-    <link rel="stylesheet" type="text/css" href="styles/polish.css">
-    <link rel="stylesheet" type="text/css" href="styles/ux-opt2.css">
-    <link rel="stylesheet" type="text/css" href="styles/ux-opt2b2.css">
-    <link rel="stylesheet" type="text/css" href="styles/ux-opt3.css">
-    <link rel="stylesheet" type="text/css" href="styles/ux-opt4.css">
-    <link rel="stylesheet" type="text/css" href="styles/ux-v2-airdrop.css">
     <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" type="text/css" href="styles/v3-apple.css">
 </head>
 
-<body translate="no">
-    <header class="row-reverse">
-        <a href="#about" class="icon-button" title="关于随手传">
-            <svg class="icon">
-                <use xlink:href="#info-outline" />
-            </svg>
-        </a>
-        <button type="button" id="btnThemeToggle" class="icon-button theme-toggle" title="切换深色/浅色主题" aria-label="切换深色/浅色主题">
-            <svg class="icon">
-                <use xlink:href="#theme-moon" />
-            </svg>
-        </button>
-        <button type="button" id="btnTransferHub" class="icon-button ux-hub-trigger" title="传输中心" aria-label="打开传输中心" aria-controls="transferHubDrawer" aria-expanded="false" data-hub-state="idle">
-            <svg class="icon">
-                <use xlink:href="#transfer-hub" />
-            </svg>
-            <span id="transferHubBadge" class="ux-hub-badge" hidden>0</span>
-        </button>
-        <a href="#" id="notification" class="icon-button" title="开启通知" hidden>
-            <svg class="icon">
-                <use xlink:href="#notifications" />
-            </svg>
-        </a>
+<body>
+    <!-- 唯一一行 56px 极简顶栏 -->
+    <header class="v3-header">
+        <div class="v3-header-inner">
+            <div class="v3-brand">
+                <span class="v3-brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M21 3L10 14"></path>
+                        <path d="M21 3L14 21L10 14L3 10L21 3Z"></path>
+                    </svg>
+                </span>
+                <span class="v3-brand-name">随手传</span>
+            </div>
+
+            <div class="v3-header-actions">
+                <!-- 状态 A：局域网态（未进房间） -->
+                <button type="button" id="btnOpenRoomModal" class="v3-icon-btn" title="跨网房间" aria-label="跨网房间"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h2.5v2.5"/><path d="M21 14v3.5"/><path d="M14 21h3.5"/><path d="M21 21h.01"/></svg></button>
+
+                <!-- 状态 B：已在房间内（严格与状态 A 互斥，房内 100% 隐藏创建/加入/扫码） -->
+                <button type="button" id="btnRoomPill" class="v3-room-pill" hidden title="点击查看二维码与房间码">
+                    <span>房间</span>
+                    <span id="roomCodeValue" class="v3-room-code"></span>
+                    <span class="v3-room-sep">·</span>
+                    <span><span id="roomMemberCount">1</span>人</span>
+                    <span id="roomCountdown" class="v3-room-countdown" hidden></span>
+                </button>
+                <button type="button" id="btnLeaveRoom" class="v3-btn-leave" hidden>退出</button>
+
+                <!-- 传输记录图标（平时静谧，有任务/未读时亮小蓝点） -->
+                <button type="button" id="btnTransferHub" class="v3-icon-btn" title="传输记录" aria-label="传输记录" data-hub-state="idle">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M7 16V4M7 4L3 8M7 4L11 8"></path>
+                        <path d="M17 8V20M17 20L13 16M17 20L21 16"></path>
+                    </svg>
+                    <span id="transferHubBadge" class="v3-hub-badge" hidden>0</span>
+                </button>
+
+                <!-- 一键昼/夜切换 -->
+                <button type="button" id="btnThemeToggle" class="v3-icon-btn" title="切换深浅外观" aria-label="切换深浅外观">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" id="themeIconSvg">
+                        <path id="themeIconPath" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
     </header>
 
-    <!-- 房间码栏 -->
-    <div id="roomBar" class="room-bar">
-        <div id="roomStatus">当前：局域网发现模式</div>
-        <div id="roomActions" class="room-actions">
-            <button id="btnCreateRoom" class="room-button">创建房间</button>
-            <button id="btnJoinRoom" class="room-button">加入房间</button>
-            <button id="btnScanQr" class="room-button">扫码加入</button>
-            <button id="btnCopyLink" class="room-button" hidden>复制链接</button>
-            <button id="btnShowQr" class="room-button" hidden>显示二维码</button>
-            <button id="btnLeaveRoom" class="room-button danger" hidden>退出房间</button>
+    <!-- 主舞台 -->
+    <main class="v3-stage">
+        <div id="browserHint" class="v3-browser-hint" hidden></div>
+
+        <!-- 大教室(>10台) Spotlight 风格搜索框：严格位于 <x-peers> 之前以保护相邻兄弟选择器 -->
+        <div id="v2RoomSearchBar" class="v2-room-search-bar" hidden role="search" aria-label="搜索设备">
+            <span class="v2-search-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="M20 20L16.65 16.65"></path></svg>
+            </span>
+            <input id="v2PeerSearchInput" type="search" placeholder="搜索设备…" autocomplete="off" spellcheck="false">
+            <span id="v2PeerSearchCount" class="v2-search-count">共 0 台</span>
+            <button id="v2PeerSearchClear" type="button" class="v2-search-clear" hidden>清空</button>
         </div>
-    </div>
 
-    <!-- 上次房间重进提示（UI-055/056） -->
-    <div id="rejoinBanner" class="rejoin-banner" hidden>
-        <span class="rejoin-text">上次房间 <strong id="rejoinRoomCode"></strong><span id="rejoinRemain"></span></span>
-        <button id="rejoinRoomBtn" type="button" class="rejoin-btn">一键重进</button>
-        <button id="dismissRejoinBtn" type="button" class="rejoin-dismiss" aria-label="忽略">×</button>
-    </div>
+        <!-- 设备网格与空状态必须严格相邻 -->
+        <x-peers class="center"></x-peers>
+        <x-no-peers id="emptyStateCard" class="v3-empty" data-empty-mode="lan">
+            <div class="v3-ripple-stage" aria-hidden="true">
+                <span class="v3-ripple-ring"></span>
+                <span class="v3-ripple-ring"></span>
+                <span class="v3-ripple-ring"></span>
+                <div class="v3-ripple-core">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                        <circle cx="12" cy="19.5" r="1.2" fill="currentColor" stroke="none"></circle>
+                    </svg>
+                </div>
+            </div>
+            <h2 id="uxEmptyTitle" class="v3-empty-title">等待附近设备</h2>
+            <p id="uxEmptySub" class="v3-empty-sub">同 Wi-Fi 自动发现，跨网可点右上角</p>
+            <button type="button" id="btnEmptyOpenRoom" class="v3-empty-link">创建或加入跨网房间 &#8250;</button>
+                <button type="button" id="btnEmptyShowQr" class="v3-empty-cta" hidden>分享二维码</button>
+        </x-no-peers>
+    </main>
 
-    <div id="browserHint" class="browser-hint" hidden></div>
-
-    <!-- 设备列表与智能空状态（必须保持相邻兄弟关系以命中 x-peers:not(:empty)+x-no-peers） -->
-    <!-- M7 大教室模式(>10设备)自动浮现搜索栏：严格位于 <x-peers> 之前以保护相邻选择器 x-peers + x-no-peers -->
-    <div id="v2RoomSearchBar" class="v2-room-search-bar" hidden role="search" aria-label="大教室设备搜索">
-        <span class="v2-search-icon" aria-hidden="true">&#128269;</span>
-        <input id="v2PeerSearchInput" type="search" placeholder="搜索设备昵称或型号…" autocomplete="off" spellcheck="false">
-        <span id="v2PeerSearchCount" class="v2-search-count">共 0 台设备</span>
-        <button id="v2PeerSearchClear" type="button" class="v2-search-clear" hidden>清空</button>
-    </div>
-    <x-peers class="center"></x-peers>
-    <x-no-peers id="emptyStateCard" class="ux-empty-card" data-empty-mode="lan">
-        <div class="ux-empty-status" aria-live="polite">
-            <span class="ux-status-dot" aria-hidden="true"></span>
-            <span id="uxEmptyStatusText">同 Wi-Fi 自动发现中</span>
-        </div>
-        <h2 id="uxEmptyTitle" class="ux-empty-title">在其他设备上打开随手传，即可开始传输</h2>
-        <p id="uxEmptySub" class="ux-empty-sub">同网自动发现，跨网点上方建房或扫码</p>
-
-        <div id="uxEmptyRoomChip" class="ux-empty-room-chip" hidden>
-            <span class="ux-empty-room-label">当前房间码</span>
-            <span id="uxEmptyRoomCode" class="ux-empty-room-code"></span>
-            <button type="button" id="btnEmptyCopyCode" class="ux-chip-copy-btn">复制房号</button>
-        </div>
-    </x-no-peers>
-    <x-instructions desktop="单击设备打开操作面板，拖拽直发文件，右键快捷发文字" mobile="轻点设备发文件 / 照片 / 文字，长按快捷发文字"></x-instructions>
-
-    <!-- 页脚 -->
-    <footer class="column">
-        <svg class="icon logo">
-            <use xlink:href="#wifi-tethering" />
-        </svg>
-        <div id="displayName" class="editable-name" title="点击修改设备名" placeholder="最省事的跨设备传输方式"></div>
-        <div class="font-body2">同一网络内的设备可以看到你</div>
+    <!-- 极简单行页脚 -->
+    <footer class="v3-footer">
+        <button type="button" id="btnRenameSelf" class="v3-footer-btn" title="点击修改本机名称">
+            本机：<span id="displayName">加载中…</span>
+        </button>
+        <span class="v3-footer-sep" aria-hidden="true">·</span>
+        <button type="button" id="appVersion" class="v3-footer-btn" title="关于随手传">v3.0.1</button>
+        <button type="button" id="v3DebugTrigger" class="v3-footer-btn" hidden>诊断</button>
     </footer>
 
-    <!-- 传输状态条 -->
-    <div id="transferBar" class="transfer-bar" hidden>
-        <div class="transfer-info">
-            <span id="transferName">文件</span>
-            <span id="transferRate"></span>
+    <!-- 隐藏的跨网房间入口弹窗（仅未进房时可用） -->
+    <div id="v3RoomModal" class="v3-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="v3RoomModalTitle">
+        <div class="v3-modal-card">
+            <div class="v3-modal-head">
+                <h3 id="v3RoomModalTitle" class="v3-modal-title">跨网房间</h3>
+                <button type="button" id="btnCloseRoomModal" class="v3-close-btn" aria-label="关闭">&times;</button>
+            </div>
+            <button type="button" id="btnCreateRoom" class="v3-btn v3-btn-primary v3-btn-block">创建房间</button>
+            <div class="v3-divider">或输入 6 位房间码</div>
+            <div class="v3-join-row">
+                <input id="roomCodeInput" class="v3-input v3-input-code" type="text" maxlength="6" placeholder="ABC234" autocomplete="off" spellcheck="false" aria-label="6 位房间码">
+                <button type="button" id="btnJoinConfirm" class="v3-btn v3-btn-secondary">加入</button>
+                <button type="button" id="btnScanQr" class="v3-scan-icon-btn" title="扫码加入" aria-label="扫码加入">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M4 8V5a1 1 0 0 1 1-1h3"></path>
+                        <path d="M20 8V5a1 1 0 0 0-1-1h-3"></path>
+                        <path d="M4 16v3a1 1 0 0 0 1 1h3"></path>
+                        <path d="M20 16v3a1 1 0 0 1-1 1h-3"></path>
+                        <line x1="6" y1="12" x2="18" y2="12"></line>
+                    </svg>
+                </button>
+            </div>
+            <div id="rejoinBanner" class="v3-rejoin-foot" hidden>
+                <button type="button" id="rejoinRoomBtn" class="v3-rejoin-link">
+                    回到上次房间 <strong id="rejoinRoomCode"></strong> &rsaquo;
+                </button>
+                <button type="button" id="dismissRejoinBtn" class="v3-rejoin-dismiss" aria-label="忽略">&times;</button>
+            </div>
         </div>
-        <div class="transfer-progress"><div id="transferProgressFill"></div></div>
-        <button id="btnRetryTransfer" class="room-button" hidden>重试</button>
-        <button id="btnCancelTransfer" class="room-button danger">取消传输</button>
     </div>
 
-    <!-- 传输中前台提醒（居中浮层，位于设备图标下方，不遮挡设备卡片） -->
-    <div id="transferForegroundHint" class="transfer-foreground-hint" hidden>
-        <svg class="hint-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
-        </svg>
-        <span>传输期间请保持本页面在前台，切后台可能中断</span>
+    <!-- 退出房间二次确认弹窗 -->
+    <div id="v3LeaveConfirmModal" class="v3-modal-backdrop" hidden role="dialog" aria-modal="true">
+        <div class="v3-modal-card">
+            <div class="v3-modal-head">
+                <h3 class="v3-modal-title">退出当前房间？</h3>
+                <button type="button" id="btnLeaveConfirmX" class="v3-close-btn" aria-label="关闭">&times;</button>
+            </div>
+            <p id="v3LeaveConfirmText" style="margin:0;color:var(--text-2);font-size:14px;">退出后将与房间内的设备断开连接。</p>
+            <div class="v3-dialog-actions-even">
+                <button type="button" id="btnLeaveConfirmCancel" class="v3-btn v3-btn-secondary">取消</button>
+                <button type="button" id="btnLeaveConfirmOk" class="v3-btn v3-btn-danger">退出房间</button>
+            </div>
+        </div>
     </div>
 
-    <!-- 接收文件对话框 -->
-    <x-dialog id="receiveDialog">
+    <!-- 纯白二维码分享弹窗 -->
+    <x-dialog id="qrDialog">
         <x-background class="full center">
-            <x-paper shadow="2">
-                <h3>收到文件</h3>
-                <div class="font-subheading" id="fileName">文件名</div>
-                <div class="font-body2" id="fileSize"></div>
-                <div class='preview' style="visibility: hidden;">
-                    <img id="img-preview" alt="">
-                    <div id="preview-fallback" class="preview-fallback" hidden></div>
+            <x-paper id="v3QrCard">
+                <div class="v3-modal-head">
+                    <h3 class="v3-modal-title">邀请加入房间</h3>
+                    <button type="button" id="btnCloseQrDialog" class="v3-close-btn" close aria-label="关闭">&times;</button>
                 </div>
-                <div class="row">
-                    <label for="autoDownload" class="grow">每次保存前先询问</label>
-                    <input type="checkbox" id="autoDownload" checked="">
+                <div id="v3QrMeta" class="v3-qr-meta">成员 1/100</div>
+                <div id="v3QrCodeDisplay" class="v3-qr-code-display" title="点击复制房间码"></div>
+                <div class="v2-qr-white-box">
+                    <img id="qrImage" alt="房间二维码">
                 </div>
-                <div class="row-reverse">
-                    <a class="button" close id="download" title="保存文件" autofocus>保存</a>
-                    <button class="button" close>忽略</button>
+                <div class="v3-dialog-actions-even">
+                    <button type="button" id="btnCopyLink" class="v3-btn v3-btn-primary">复制链接</button>
+                    <button type="button" id="btnCopyCode" class="v3-btn v3-btn-secondary">复制房号</button>
                 </div>
             </x-paper>
         </x-background>
     </x-dialog>
 
-    <!-- 发送文字对话框 -->
+    <!-- 扫码加入弹窗 -->
+    <x-dialog id="qrScanModal">
+        <x-background class="full center">
+            <x-paper>
+                <div class="v3-modal-head">
+                    <h3 class="v3-modal-title">扫码加入</h3>
+                    <button type="button" id="btnScanQrClose" class="v3-close-btn" aria-label="关闭">&times;</button>
+                </div>
+                <div id="qrScanHint" class="font-body2">正在打开摄像头…</div>
+                <video id="scanVideo" class="scan-video" playsinline muted></video>
+                <div id="uxQrFallbackCard" class="ux-qr-fallback" hidden>
+                    <div id="uxQrFallbackTitle" class="ux-qr-fallback-title">无法打开摄像头</div>
+                    <div id="uxQrFallbackDesc" class="ux-qr-fallback-desc">你可以从相册选择二维码截图，或直接输入 6 位房间码。</div>
+                    <div class="ux-qr-fallback-actions">
+                        <button type="button" id="btnQrRetryCamera" class="v3-btn v3-btn-primary">重试摄像头</button>
+                        <button type="button" id="btnQrPickAlbum" class="v3-btn v3-btn-secondary">从相册选图</button>
+                        <button type="button" id="btnQrManualCode" class="v3-btn v3-btn-secondary">手动输入房间码</button>
+                    </div>
+                </div>
+                <input id="qrFileInput" type="file" accept="image/*" hidden>
+                <div class="v3-scan-tools">
+                    <label for="qrFileInput" class="v3-btn v3-btn-secondary" style="flex:1;cursor:pointer;">从相册选图</label>
+                    <button type="button" id="btnScanManualJoin" class="v3-btn v3-btn-secondary" style="flex:1;">输房间码</button>
+                </div>
+            </x-paper>
+        </x-background>
+    </x-dialog>
+
+    <!-- 极简 2 选设备操作轻面板（仅发送文件 + 发送文字） -->
+    <div id="peerActionSheet" class="ux-sheet-backdrop" hidden role="dialog" aria-modal="true">
+        <div id="peerActionPanel" class="ux-sheet-panel">
+            <div class="v3-sheet-head">
+                <div class="v3-sheet-avatar">
+                    <svg class="icon"><use id="sheetPeerIconUse" xlink:href="#desktop-mac"></use></svg>
+                </div>
+                <div class="grow" style="min-width:0;">
+                    <div id="sheetPeerName" class="v3-sheet-name">设备</div>
+                </div>
+                <button type="button" id="btnCloseActionSheet" class="v3-close-btn" aria-label="关闭">&times;</button>
+            </div>
+            <div class="v3-sheet-list">
+                <button type="button" id="btnSheetSendFile" class="v3-sheet-row">
+                    <span class="v3-sheet-row-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+                    </span>
+                    <span class="v3-sheet-row-text">
+                        <div class="v3-sheet-row-title">发送文件</div>
+                        <div class="v3-sheet-row-sub">照片、视频、文档或任意文件</div>
+                    </span>
+                    <span class="v3-sheet-chevron" aria-hidden="true">&rsaquo;</span>
+                </button>
+                <button type="button" id="btnSheetSendText" class="v3-sheet-row">
+                    <span class="v3-sheet-row-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                    </span>
+                    <span class="v3-sheet-row-text">
+                        <div class="v3-sheet-row-title">发送文字</div>
+                        <div class="v3-sheet-row-sub">文本消息或链接</div>
+                    </span>
+                    <span class="v3-sheet-chevron" aria-hidden="true">&rsaquo;</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 接收文件弹窗（智能合并为双按钮：保存 + 忽略） -->
+    <x-dialog id="receiveDialog">
+        <x-background class="full center">
+            <x-paper>
+                <h3>收到文件</h3>
+                <div class="font-subheading" id="fileName">文件名</div>
+                <div class="font-body2" id="fileSize"></div>
+                <div class="preview" style="visibility: hidden;">
+                    <img id="img-preview" alt="">
+                    <div id="preview-fallback" class="preview-fallback" hidden></div>
+                </div>
+                <label class="v3-toggle-row" for="autoDownload">
+                    <span>每次保存前先询问</span>
+                    <input type="checkbox" id="autoDownload" checked>
+                </label>
+                <div class="v3-dialog-actions-even">
+                    <button type="button" class="v3-btn v3-btn-secondary" close>忽略</button>
+                    <a class="v3-btn v3-btn-primary" id="download" title="保存文件" autofocus>保存</a>
+                </div>
+            </x-paper>
+        </x-background>
+    </x-dialog>
+
+    <!-- 发送文字弹窗 -->
     <x-dialog id="sendTextDialog">
         <form action="#">
             <x-background class="full center">
-                <x-paper shadow="2">
+                <x-paper>
                     <h3>发送文字</h3>
-                    <div id="textInput" class="textarea" role="textbox" placeholder="输入要发送的文字" autocomplete="off" autofocus contenteditable></div>
-                    <div class="row-reverse">
-                        <button class="button" type="submit" close>发送</button>
-                        <a class="button" close>取消</a>
+                    <div id="textInput" class="textarea" role="textbox" placeholder="输入要发送的文字…" autocomplete="off" autofocus contenteditable></div>
+                    <div class="v3-dialog-actions-even">
+                        <a class="v3-btn v3-btn-secondary" close>取消</a>
+                        <button class="v3-btn v3-btn-primary" type="submit" close>发送</button>
                     </div>
                 </x-paper>
             </x-background>
         </form>
     </x-dialog>
 
-    <!-- 接收文字对话框 -->
+    <!-- 收到文字弹窗 -->
     <x-dialog id="receiveTextDialog">
         <x-background class="full center">
-            <x-paper shadow="2">
+            <x-paper>
                 <h3>收到文字</h3>
-                <div class="font-subheading" id="text"></div>
-                <div class="row-reverse">
-                    <button class="button" id="copy" close autofocus>复制</button>
-                    <button class="button" close>关闭</button>
+                <div id="text"></div>
+                <div class="v3-dialog-actions-even">
+                    <button type="button" class="v3-btn v3-btn-secondary" close>关闭</button>
+                    <a class="v3-btn v3-btn-primary" id="copy" close autofocus>复制</a>
                 </div>
             </x-paper>
         </x-background>
     </x-dialog>
 
-    <!-- 加入房间对话框 -->
-    <x-dialog id="joinRoomDialog">
-        <x-background class="full center">
-            <x-paper shadow="2">
-                <h3>输入房间码</h3>
-                <div class="font-body2">向创建房间的设备索取 6 位房间码</div>
-                <input id="roomCodeInput" class="room-code-input" type="text" inputmode="text" maxlength="6" placeholder="ABC234" autocomplete="off">
-                <div class="row-reverse">
-                    <button id="btnJoinConfirm" class="button" disabled>加入</button>
-                    <button id="btnJoinCancel" class="button">取消</button>
-                </div>
-            </x-paper>
-        </x-background>
-    </x-dialog>
-
-    <!-- 二维码对话框 -->
-    <x-dialog id="qrDialog">
-        <x-background class="full center">
-            <x-paper shadow="2" class="qr-paper">
-                <h3>扫码加入房间</h3>
-                <div class="font-body2">用手机相机或浏览器扫码，自动进入房间 <strong id="qrCodeText"></strong></div>
-                <img id="qrImage" alt="房间二维码">
-                <div class="row-reverse">
-                    <button class="button" onclick="document.getElementById('qrDialog').removeAttribute('show')">关闭</button>
-                </div>
-            </x-paper>
-        </x-background>
-    </x-dialog>
-
-    <!-- 扫码加入房间对话框 -->
-    <x-dialog id="qrScanModal">
-        <x-background class="full center">
-            <x-paper shadow="2" class="qr-paper">
-                <h3>扫码加入房间</h3>
-                <div class="font-body2" id="qrScanHint">将对方的房间二维码放入框内，自动识别</div>
-                <video id="scanVideo" class="scan-video" playsinline muted autoplay></video>
-                <div id="uxQrFallbackCard" class="ux-qr-fallback" hidden>
-                    <div id="uxQrFallbackTitle" class="ux-qr-fallback-title"></div>
-                    <div id="uxQrFallbackHint" class="ux-qr-fallback-hint"></div>
-                    <div class="ux-qr-fallback-actions">
-                        <button type="button" id="btnQrRetryCamera" class="ux-qr-action-btn primary">重试摄像头</button>
-                        <button type="button" id="btnQrPickAlbum" class="ux-qr-action-btn">从相册选择图片</button>
-                        <button type="button" id="btnQrManualCode" class="ux-qr-action-btn">手动输入房间码</button>
-                    </div>
-                </div>
-                <div class="row ux-qr-toolbar">
-                    <label for="qrFileInput" class="button">从相册选择图片</label>
-                    <button type="button" id="btnScanManualJoin" class="button">手动输码</button>
-                    <input id="qrFileInput" type="file" accept="image/*" hidden>
-                </div>
-                <div class="row-reverse">
-                    <button id="btnScanQrClose" class="button">关闭</button>
-                </div>
-            </x-paper>
-        </x-background>
-    </x-dialog>
-
-    <!-- 全屏拖拽磁吸落区（OPT-1） -->
-    <div id="dropOverlay" class="drop-overlay" aria-hidden="true">
-        <div class="drop-overlay-card">
-            <div class="drop-overlay-icon">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z" />
-                </svg>
+    <!-- 修改本机名称弹窗 -->
+    <dialog id="renameDialog">
+        <form id="renameForm" method="dialog">
+            <h3>修改本机名称</h3>
+            <input id="renameInput" class="v3-input" type="text" maxlength="20" placeholder="输入设备名称（最多 20 字）" autocomplete="off">
+            <div class="ux-rename-meta">
+                <span id="uxRenameHelper">名称将实时同步给其他设备</span>
+                <span id="uxRenameCounter">0/20</span>
             </div>
-            <div id="dropOverlayTitle" class="drop-overlay-title">松开鼠标发送文件</div>
-            <div id="dropOverlaySub" class="drop-overlay-sub">将文件拖放到设备图标上即可开始传输</div>
-        </div>
-    </div>
-
-    <!-- 手机/桌面统一设备操作面板（OPT-2B-1） -->
-    <div id="peerActionSheet" class="ux-sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheetPeerName" hidden>
-        <div id="peerActionPanel" class="ux-sheet-panel">
-            <div class="ux-sheet-handle" aria-hidden="true"></div>
-            <div class="ux-sheet-header">
-                <div class="ux-sheet-avatar" aria-hidden="true">
-                    <svg class="icon"><use id="sheetPeerIconUse" xlink:href="#desktop-mac" /></svg>
-                </div>
-                <div class="ux-sheet-title-wrap">
-                    <div id="sheetPeerName" class="ux-sheet-title">目标设备</div>
-                    <div id="sheetPeerMeta" class="ux-sheet-meta">已发现，可立即发送</div>
-                </div>
-                <span id="sheetPeerPath" class="path-badge" hidden></span>
-                <button type="button" id="btnCloseActionSheet" class="ux-sheet-close" aria-label="关闭操作面板">×</button>
-            </div>
-
-            <div class="ux-action-grid">
-                <button type="button" id="btnSheetSendFile" class="ux-action-tile ux-action-primary">
-                    <span class="ux-action-icon" aria-hidden="true">
-                        <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" /></svg>
-                    </span>
-                    <span class="ux-action-label">发文件</span>
-                    <span class="ux-action-desc">文档 / 压缩包</span>
-                </button>
-                <button type="button" id="btnSheetSendMedia" class="ux-action-tile">
-                    <span class="ux-action-icon" aria-hidden="true">
-                        <svg class="icon" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" /></svg>
-                    </span>
-                    <span class="ux-action-label">发照片/视频</span>
-                    <span class="ux-action-desc">相册快速多选</span>
-                </button>
-                <button type="button" id="btnSheetSendText" class="ux-action-tile">
-                    <span class="ux-action-icon" aria-hidden="true">
-                        <svg class="icon" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 10H6v-2h12v2zm0-3H6V7h12v2z" /></svg>
-                    </span>
-                    <span class="ux-action-label">发文字</span>
-                    <span class="ux-action-desc">文本 / 网址直达</span>
-                </button>
-            </div>
-
-            <div class="ux-sheet-conn">
-                <div class="ux-sheet-conn-head">
-                    <span class="ux-sheet-conn-label">连接方式</span>
-                    <button type="button" id="btnSheetConnDetail" class="ux-sheet-conn-link">连接透视 ›</button>
-                </div>
-                <div class="ux-mode-pills" role="radiogroup" aria-label="切换连接方式">
-                    <button type="button" class="ux-mode-pill" data-mode="auto">自动</button>
-                    <button type="button" class="ux-mode-pill" data-mode="lan">局域网</button>
-                    <button type="button" class="ux-mode-pill" data-mode="wan">公网直连</button>
-                    <button type="button" class="ux-mode-pill" data-mode="relay">服务器中转</button>
-                </div>
-                <div id="sheetConnSummary" class="ux-sheet-conn-summary">自动择优：同局域网优先直连，跨网自动启用服务器中转</div>
-            </div>
-
-            <div class="ux-sheet-tip">桌面端也可直接拖放文件到设备图标，或右键快捷发文字</div>
-            <input id="uxMediaInput" type="file" accept="image/*,video/*" multiple hidden>
-        </div>
-    </div>
-
-    <!-- 断网 / 重连 / 自动回房自愈横幅（OPT-4B） -->
-    <div id="uxNetRecoveryBanner" class="ux-net-banner" role="status" aria-live="polite" hidden>
-        <span class="ux-net-dot" aria-hidden="true"></span>
-        <span id="uxNetRecoveryText" class="ux-net-text"></span>
-        <button type="button" id="btnNetManualRetry" class="ux-net-retry-btn" hidden>立即重连</button>
-    </div>
-
-    <!-- 传输感知 Service Worker 新版刷新胶囊（OPT-4B） -->
-    <div id="uxSwUpdateCapsule" class="ux-sw-capsule" role="status" aria-live="polite" hidden>
-        <span class="ux-sw-dot" aria-hidden="true"></span>
-        <span id="uxSwUpdateText" class="ux-sw-text"></span>
-        <button type="button" id="btnSwApplyUpdate" class="ux-sw-apply-btn">立即刷新</button>
-        <button type="button" id="btnSwDismiss" class="ux-sw-dismiss-btn" aria-label="暂不刷新">×</button>
-    </div>
-
-    <!-- 轻提示 -->
-    <div class="toast-container full center">
-        <x-toast class="row" shadow="1" id="toast">文件传输完成</x-toast>
-    </div>
-
-    <!-- 关于页 -->
-    <x-about id="about" class="full center column">
-        <section class="center column fade-in">
-            <header class="row-reverse">
-                <a href="#" class="close icon-button">
-                    <svg class="icon">
-                        <use xlink:href="#close" />
-                    </svg>
-                </a>
-            </header>
-            <svg class="icon logo">
-                <use xlink:href="#wifi-tethering" />
-            </svg>
-            <h1>随手传</h1>
-            <div class="font-subheading">打开网页就能用的跨设备文件互传工具</div>
-            <div class="about-text">
-                本产品基于开源项目 Snapdrop（提交 f88d46e，2024-08-31）依 GPL-3.0 协议二次开发，
-                保留原项目版权与许可证，修改过的文件均附修改说明；源代码及修改说明遵循同协议开放。
-            </div>
-            <div class="font-body2" id="appVersion">版本 v2.1.0</div>
-            <div class="row">
-                <a class="icon-button" target="_blank" href="https://github.com/RobinLinus/snapdrop" title="Snapdrop 原项目" rel="noreferrer">
-                    <svg class="icon">
-                        <use xlink:href="#github" />
-                    </svg>
-                </a>
-                <a class="icon-button" href="docs/faq.html" title="常见问题">
-                    <svg class="icon">
-                        <use xlink:href="#help-outline" />
-                    </svg>
-                </a>
-            </div>
-        </section>
-        <x-background></x-background>
-    </x-about>
-
-    <!-- SVG 图标库 -->
-    <svg style="display: none;">
-        <symbol id=wifi-tethering viewBox="0 0 24 24">
-            <path d="M12 11c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm6 2c0-3.31-2.69-6-6-6s-6 2.69-6 6c0 2.22 1.21 4.15 3 5.19l1-1.74c-1.19-.7-2-1.97-2-3.45 0-2.21 1.79-4 4-4s4 1.79 4 4c0 1.48-.81 2.75-2 3.45l1 1.74c1.79-1.04 3-2.97 3-5.19zM12 3C6.48 3 2 7.48 2 13c0 3.7 2.01 6.92 4.99 8.65l1-1.73C5.61 18.53 4 15.96 4 13c0-4.42 3.58-8 8-8s8 3.58 8 8c0 2.96-1.61 5.53-4 6.92l1 1.73c2.99-1.73 5-4.95 5-8.65 0-5.52-4.48-10-10-10z"></path>
-        </symbol>
-        <symbol id=desktop-mac viewBox="0 0 24 24">
-            <path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7l-2 3v1h8v-1l-2-3h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 12H3V4h18v10z"></path>
-        </symbol>
-        <symbol id=phone-iphone viewBox="0 0 24 24">
-            <path d="M15.5 1h-8C6.12 1 5 2.12 5 3.5v17C5 21.88 6.12 23 7.5 23h8c1.38 0 2.5-1.12 2.5-2.5v-17C18 2.12 16.88 1 15.5 1zm-4 21c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5-4H7V4h9v14z"></path>
-        </symbol>
-        <symbol id=tablet-mac viewBox="0 0 24 24">
-            <path d="M18.5 0h-14C3.12 0 2 1.12 2 2.5v19C2 22.88 3.12 24 4.5 24h14c1.38 0 2.5-1.12 2.5-2.5v-19C21 1.12 19.88 0 18.5 0zm-7 23c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm7.5-4H4V3h15v16z"></path>
-        </symbol>
-        <symbol id=info-outline viewBox="0 0 24 24">
-            <path d="M11 17h2v-6h-2v6zm1-15C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zM11 9h2V7h-2v2z"></path>
-        </symbol>
-        <symbol id=close viewBox="0 0 24 24">
-            <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"></path>
-        </symbol>
-        <symbol id=help-outline viewBox="0 0 24 24">
-            <path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"></path>
-        </symbol>
-        <symbol id="github">
-            <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
-        </symbol>
-        <symbol id="theme-moon" viewBox="0 0 24 24">
-            <path d="M12.3 4.9c.4-.2.6-.7.5-1.1s-.6-.8-1.1-.8c-4.9.1-8.7 4.1-8.7 9 0 5 4 9 9 9 3.8 0 7.1-2.4 8.4-5.9.2-.4 0-.9-.4-1.2-.4-.3-.9-.2-1.2.1-1 .9-2.3 1.4-3.7 1.4-3.1 0-5.7-2.5-5.7-5.7 0-1.9 1.1-3.8 2.9-4.8z" />
-        </symbol>
-        <symbol id="theme-sun" viewBox="0 0 24 24">
-            <path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0a.996.996 0 0 0 0-1.41l-1.06-1.06zm1.06-10.96a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z" />
-        </symbol>
-        <symbol id="transfer-hub" viewBox="0 0 24 24">
-            <path d="M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z" />
-        </symbol>
-        <g id="notifications">
-            <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z" />
-        </g>
-        <symbol id="homescreen">
-            <path fill="none" d="M0 0h24v24H0V0z" />
-            <path d="M18 1.01L8 1c-1.1 0-2 .9-2 2v3h2V5h10v14H8v-1H6v3c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM10 15h2V8H5v2h3.59L3 15.59 4.41 17 10 11.41z" />
-            <path fill="none" d="M0 0h24v24H0V0z" />
-        </symbol>
-    </svg>
-
-    <!-- 修改设备名对话框（UI-054） -->
-    <dialog id="renameDialog" class="rename-dialog">
-        <form method="dialog" id="renameForm">
-            <h3>修改设备名</h3>
-            <input id="renameInput" type="text" maxlength="40" placeholder="留空恢复默认（手机/电脑序号）" autocomplete="off" />
-            <div class="rename-actions">
-                <button id="renameResetBtn" type="button">恢复默认</button>
-                <button id="renameCancelBtn" type="button">取消</button>
-                <button id="renameConfirmBtn" type="submit">保存</button>
+            <div id="uxRenamePresets" class="ux-rename-presets"></div>
+            <div class="v3-dialog-actions">
+                <button type="button" id="renameResetBtn" class="v3-btn v3-btn-secondary" style="margin-right:auto;">恢复默认</button>
+                <button type="button" id="renameCancelBtn" class="v3-btn v3-btn-secondary">取消</button>
+                <button type="submit" id="renameConfirmBtn" class="v3-btn v3-btn-primary">保存</button>
             </div>
         </form>
     </dialog>
 
-    <!-- 脚本 -->
+    <!-- 关于弹窗（GPL-3.0 合规声明） -->
+    <div id="v3AboutModal" class="v3-modal-backdrop" hidden role="dialog" aria-modal="true">
+        <div class="v3-modal-card">
+            <div class="v3-modal-head">
+                <h3 class="v3-modal-title">关于随手传</h3>
+                <button type="button" id="btnCloseAboutModal" class="v3-close-btn" aria-label="关闭">&times;</button>
+            </div>
+            <p style="margin:0 0 10px;font-size:14.5px;color:var(--text);">
+                极简跨端文件与文字传输系统（<strong id="v3AboutVersion">v3.0.1</strong>）。
+            </p>
+            <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-2);line-height:1.6;">
+                基于 WebRTC 端对端加密直连与自动中继，支持同网发现、跨网百人房间、4GB 流式落盘与断点续传。
+            </p>
+            <p style="margin:0 0 16px;font-size:12.5px;color:var(--text-3);line-height:1.6;">
+                依据 GNU GPL-3.0 开源协议基于上游 <a href="https://github.com/RobinLinus/snapdrop" target="_blank" rel="noopener">Snapdrop</a> 二次开发。
+                <a href="docs/faq.html" target="_blank" rel="noopener" style="margin-left:6px;">常见问题 &rsaquo;</a>
+            </p>
+            <button type="button" id="btnCloseAboutDone" class="v3-btn v3-btn-secondary v3-btn-block">好</button>
+        </div>
+    </div>
+
+    <!-- 多选群发悬浮底栏与文字弹窗（默认隐藏，长按/悬停勾选激活） -->
+    <div id="v2FanoutBar" class="v2-fanout-bar" hidden role="toolbar" aria-label="多选发送">
+        <span id="v2FanoutCount" class="v2-fanout-count">已选 0 台</span>
+        <button type="button" id="btnFanoutSendFile" class="v2-fanout-btn v2-fanout-btn-primary" disabled>发文件</button>
+        <button type="button" id="btnFanoutSendText" class="v2-fanout-btn v2-fanout-btn-secondary" disabled>发文字</button>
+        <button type="button" id="btnFanoutBarCancel" class="v2-fanout-btn v2-fanout-btn-ghost">取消</button>
+        <input id="v2FanoutFileInput" type="file" multiple hidden>
+    </div>
+
+    <div id="v2FanoutTextDialog" class="v3-modal-backdrop" hidden role="dialog" aria-modal="true">
+        <div class="v3-modal-card">
+            <div class="v3-modal-head">
+                <h3 id="v2FanoutTextTitle" class="v3-modal-title">群发文字</h3>
+                <button type="button" id="btnFanoutTextX" class="v3-close-btn" aria-label="关闭">&times;</button>
+            </div>
+            <textarea id="v2FanoutTextInput" class="textarea" rows="4" placeholder="输入要群发的文字…"></textarea>
+            <div class="v3-dialog-actions-even">
+                <button type="button" id="btnFanoutTextCancel" class="v3-btn v3-btn-secondary">取消</button>
+                <button type="button" id="btnFanoutTextSend" class="v3-btn v3-btn-primary">发送</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 全屏拖拽遮罩 / 网络自愈条 / SW 更新胶囊 / 前台提醒 / Toast -->
+    <div id="dropOverlay" class="drop-overlay" aria-hidden="true">
+        <div class="drop-overlay-card">松开鼠标立即发送</div>
+    </div>
+
+    <div id="transferForegroundHint" class="transfer-foreground-hint" hidden>
+        传输期间请保持本页在前台
+    </div>
+
+    <div id="uxNetRecoveryBanner" class="ux-net-banner" hidden role="status"><span class="ux-net-dot" aria-hidden="true"></span>
+        <span id="uxNetRecoveryText">连接已断开，正在重连…</span>
+        <button type="button" id="btnNetManualRetry" class="v2-mini-btn v2-mini-btn-accent">立即重连</button>
+    </div>
+
+    <div id="uxSwUpdateCapsule" class="ux-sw-capsule" hidden role="status"><span class="ux-sw-dot" aria-hidden="true"></span>
+        <span id="uxSwUpdateText">发现新版本</span>
+        <button type="button" id="btnSwApplyUpdate" class="v2-mini-btn v2-mini-btn-accent">刷新生效</button>
+        <button type="button" id="btnSwDismiss" class="v2-mini-btn">&times;</button>
+    </div>
+
+    <!-- 兼容隐藏旧传输条占位 -->
+    <div id="transferBar" hidden>
+        <span id="transferName"></span>
+        <span id="transferRate"></span>
+        <div id="transferProgressFill"></div>
+        <button type="button" id="btnRetryTransfer" hidden></button>
+        <button type="button" id="btnCancelTransfer"></button>
+    </div>
+
+    <x-toast id="toast"></x-toast>
+    <audio id="blop" preload="none">
+        <source src="sounds/blop.mp3" type="audio/mpeg">
+        <source src="sounds/blop.ogg" type="audio/ogg">
+    </audio>
+
+    <!-- 设备图标 SVG 符号库 -->
+    <svg style="display:none" aria-hidden="true">
+        <symbol id="desktop-mac" viewBox="0 0 24 24">
+            <path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7l-2 3v1h8v-1l-2-3h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 12H3V4h18v10z"/>
+        </symbol>
+        <symbol id="phone-iphone" viewBox="0 0 24 24">
+            <path d="M15.5 1h-8C6.12 1 5 2.12 5 3.5v17C5 21.88 6.12 23 7.5 23h8c1.38 0 2.5-1.12 2.5-2.5v-17C18 2.12 16.88 1 15.5 1zm-4 21c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5-4H7V4h9v14z"/>
+        </symbol>
+        <symbol id="tablet-mac" viewBox="0 0 24 24">
+            <path d="M18.5 0h-14C3.12 0 2 1.12 2 2.5v19C2 22.88 3.12 24 4.5 24h14c1.38 0 2.5-1.12 2.5-2.5v-19C21 1.12 19.88 0 18.5 0zm-7 23c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm7.5-4H4V3h15v16z"/>
+        </symbol>
+    </svg>
+
+    <!-- 脚本按严格依赖顺序加载（内核零退化 + V3 极简交互层） -->
     <script src="scripts/rtc-stats.js"></script>
     <script src="scripts/qrcode.min.js"></script>
     <script src="scripts/m3-resume-store.js"></script>
@@ -464,26 +429,6 @@
     <script src="scripts/fanout-scheduler.js"></script>
     <script src="scripts/ux-fanout.js"></script>
     <script src="scripts/clipboard.js" async></script>
-
-    <!-- 声音 -->
-    <audio id="blop" autobuffer="true">
-        <source src="sounds/blop.mp3" type="audio/mpeg">
-        <source src="sounds/blop.ogg" type="audio/ogg">
-    </audio>
-
-    <noscript>
-        <x-noscript class="full center column">
-            <h1>需要启用 JavaScript</h1>
-            <h3>随手传依赖浏览器脚本运行，请在浏览器设置中启用 JavaScript</h3>
-        </x-noscript>
-        <style>
-        x-noscript {
-            background: #599cfc;
-            color: white;
-            z-index: 2;
-        }
-        </style>
-    </noscript>
 </body>
 
 </html>

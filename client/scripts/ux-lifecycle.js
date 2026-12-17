@@ -168,7 +168,7 @@
         const roomRect = visibleRect(document.getElementById('roomBar'));
         const rejoinRect = visibleRect(document.getElementById('rejoinBanner'));
         const browserHintRect = visibleRect(document.getElementById('browserHint'));
-        const headerRect = visibleRect(document.querySelector('body > header'));
+        const headerRect = visibleRect(document.querySelector('header.v3-header') || document.querySelector('body > header'));
         let topSafeBottom = 16;
         [roomRect, rejoinRect, browserHintRect].forEach((r) => {
             if (r) topSafeBottom = Math.max(topSafeBottom, r.bottom);
@@ -418,7 +418,7 @@
         if (!card) return;
 
         const titleEl = document.getElementById('uxQrFallbackTitle');
-        const descEl = document.getElementById('uxQrFallbackHint');
+        const descEl = (document.getElementById('uxQrFallbackHint') || document.getElementById('uxQrFallbackDesc'));
         const retryBtn = document.getElementById('btnQrRetryCamera');
         const albumBtn = document.getElementById('btnQrPickAlbum');
         const manualBtn = document.getElementById('btnQrManualCode');
@@ -463,8 +463,8 @@
             const modal = document.getElementById('qrScanModal');
             if (modal) modal.removeAttribute('show');
         }
-        if (window.roomController && typeof window.roomController.showJoinDialog === 'function') {
-            window.roomController.showJoinDialog();
+        if (window.roomController && typeof window.roomController.openRoomModal === 'function') {
+            setTimeout(() => window.roomController.openRoomModal(true), 60);
         }
     }
 
