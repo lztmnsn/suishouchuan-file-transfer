@@ -976,3 +976,497 @@ html[data-theme="dark"] .v2-owner-badge {
 #qrDialog #uxShareCodeSlots {
   margin-top: 10px;
 }
+
+/* ===== M9_FANOUT_AND_RX_BUTTONS_START ===== */
+/* 1. #receiveDialog 收件弹窗 3 按钮统一圆角与三级视觉权重（亮/暗双模式高对比度） */
+x-dialog#receiveDialog x-paper .row-reverse {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    width: 100%;
+    margin-top: 18px;
+}
+
+x-dialog#receiveDialog x-paper .row-reverse > .button {
+    margin: 0 !important;
+    height: 40px;
+    min-height: 40px;
+    min-width: 0;
+    padding: 0 16px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.01em;
+    text-transform: none;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+x-dialog#receiveDialog x-paper .row-reverse > .button:before {
+    border-radius: 999px;
+}
+
+x-dialog#receiveDialog x-paper .row-reverse > .button[hidden] {
+    display: none !important;
+}
+
+/* 弱操作：忽略 */
+x-dialog#receiveDialog x-paper .row-reverse > button[close] {
+    order: 1;
+    background: rgba(15, 23, 42, 0.05);
+    color: #475569;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+x-dialog#receiveDialog x-paper .row-reverse > button[close]:hover {
+    background: rgba(15, 23, 42, 0.1);
+}
+
+/* 次操作：直接保存到本地 */
+x-dialog#receiveDialog x-paper .row-reverse > #btnDirectSaveDisk {
+    order: 2;
+    background: rgba(37, 99, 235, 0.1);
+    color: #1d4ed8;
+    border: 1px solid rgba(37, 99, 235, 0.28);
+}
+
+x-dialog#receiveDialog x-paper .row-reverse > #btnDirectSaveDisk:hover {
+    background: rgba(37, 99, 235, 0.17);
+}
+
+/* 主操作：保存 */
+x-dialog#receiveDialog x-paper .row-reverse > a#download {
+    order: 3;
+    min-width: 82px;
+    padding: 0 20px;
+    background: #2563eb;
+    color: #ffffff !important;
+    border: 1px solid #2563eb;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+}
+
+x-dialog#receiveDialog x-paper .row-reverse > a#download:hover {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+}
+
+html[data-theme="dark"] x-dialog#receiveDialog x-paper .row-reverse > button[close] {
+    background: rgba(148, 163, 184, 0.14);
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+html[data-theme="dark"] x-dialog#receiveDialog x-paper .row-reverse > #btnDirectSaveDisk {
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.38);
+}
+
+html[data-theme="dark"] x-dialog#receiveDialog x-paper .row-reverse > a#download {
+    background: #2563eb;
+    color: #ffffff !important;
+    border: 1px solid #3b82f6;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+    html:not([data-theme="light"]) x-dialog#receiveDialog x-paper .row-reverse > button[close] {
+        background: rgba(148, 163, 184, 0.14);
+        color: #e2e8f0;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+    }
+
+    html:not([data-theme="light"]) x-dialog#receiveDialog x-paper .row-reverse > #btnDirectSaveDisk {
+        background: rgba(56, 189, 248, 0.16);
+        color: #7dd3fc;
+        border: 1px solid rgba(56, 189, 248, 0.38);
+    }
+
+    html:not([data-theme="light"]) x-dialog#receiveDialog x-paper .row-reverse > a#download {
+        background: #2563eb;
+        color: #ffffff !important;
+        border: 1px solid #3b82f6;
+        box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4);
+    }
+}
+
+@media (max-width: 440px) {
+    x-dialog#receiveDialog x-paper .row-reverse {
+        justify-content: center;
+        gap: 8px;
+    }
+
+    x-dialog#receiveDialog x-paper .row-reverse > .button {
+        padding: 0 14px;
+        font-size: 13.5px;
+    }
+}
+
+/* 2. 一键多选群发入口条与卡片多选态（严格零 backdrop-filter 保护大教室 GPU） */
+.v2-fanout-entry-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: min(680px, 92vw);
+    margin: 6px auto 4px;
+    box-sizing: border-box;
+    z-index: 4;
+}
+
+.v2-fanout-entry-bar[hidden] {
+    display: none !important;
+}
+
+.v2-fanout-mode-tools {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.v2-fanout-mode-tools[hidden] {
+    display: none !important;
+}
+
+.v2-fanout-top-hint {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--v2-text-muted, #475569);
+    padding: 0 4px;
+}
+
+.v2-fanout-pill {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--v2-glass-border, rgba(15, 23, 42, 0.14));
+    background: var(--surface-glass-strong, rgba(255, 255, 255, 0.88));
+    color: var(--v2-text, #0f172a);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.v2-fanout-pill-primary {
+    background: rgba(37, 99, 235, 0.12);
+    color: #1d4ed8;
+    border-color: rgba(37, 99, 235, 0.32);
+}
+
+.v2-fanout-pill-ghost {
+    background: transparent;
+    color: var(--v2-text-muted, #475569);
+}
+
+html[data-theme="dark"] .v2-fanout-pill {
+    background: rgba(30, 41, 59, 0.88);
+    color: #f1f5f9;
+    border-color: rgba(148, 163, 184, 0.28);
+}
+
+html[data-theme="dark"] .v2-fanout-pill-primary {
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.42);
+}
+
+.v2-fanout-badge {
+    display: none;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(100, 116, 139, 0.48);
+    background: rgba(255, 255, 255, 0.88);
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 3;
+}
+
+body.v2-fanout-mode x-peer {
+    position: relative;
+    cursor: pointer;
+    border-radius: 18px;
+    outline: 1.5px dashed rgba(37, 99, 235, 0.26);
+    outline-offset: 2px;
+    transition: outline-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+body.v2-fanout-mode x-peer .v2-fanout-badge {
+    display: block;
+}
+
+body.v2-fanout-mode x-peer.v2-fanout-selected {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+    background: rgba(37, 99, 235, 0.1);
+    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.18);
+}
+
+body.v2-fanout-mode x-peer.v2-fanout-selected .v2-fanout-badge {
+    background: #2563eb;
+    border-color: #2563eb;
+}
+
+body.v2-fanout-mode x-peer.v2-fanout-selected .v2-fanout-badge::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 2px;
+    width: 5px;
+    height: 10px;
+    border: solid #ffffff;
+    border-width: 0 2.2px 2.2px 0;
+    transform: rotate(45deg);
+}
+
+/* 3. 底部群发条 #v2FanoutBar（z-index 严守 <= 9 并动态避让 #v2TransferDock） */
+#v2FanoutBar.v2-fanout-bar {
+    position: fixed;
+    left: 50%;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 9;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    max-width: calc(100vw - 24px);
+    padding: 10px 14px 10px 18px;
+    border-radius: 999px;
+    background: var(--surface-glass-strong, rgba(255, 255, 255, 0.94));
+    border: 1px solid var(--v2-glass-border, rgba(15, 23, 42, 0.12));
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+    box-sizing: border-box;
+}
+
+#v2FanoutBar.v2-fanout-bar[hidden] {
+    display: none !important;
+}
+
+body.v2-dock-visible #v2FanoutBar.v2-fanout-bar {
+    left: 16px;
+    transform: none;
+    max-width: calc(100vw - 404px);
+}
+
+.v2-fanout-bar-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.v2-fanout-bar-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--v2-text, #0f172a);
+    white-space: nowrap;
+}
+
+.v2-fanout-bar-sub {
+    font-size: 12px;
+    color: var(--v2-text-muted, #64748b);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.v2-fanout-bar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.v2-fanout-bar-actions[hidden] {
+    display: none !important;
+}
+
+.v2-fanout-btn {
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.v2-fanout-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.v2-fanout-btn-primary {
+    background: #2563eb;
+    color: #ffffff;
+    border-color: #2563eb;
+}
+
+.v2-fanout-btn-secondary {
+    background: rgba(37, 99, 235, 0.12);
+    color: #1d4ed8;
+    border-color: rgba(37, 99, 235, 0.28);
+}
+
+.v2-fanout-btn-danger {
+    background: rgba(239, 68, 68, 0.12);
+    color: #dc2626;
+    border-color: rgba(239, 68, 68, 0.3);
+}
+
+.v2-fanout-btn-ghost {
+    background: rgba(15, 23, 42, 0.05);
+    color: #475569;
+    border-color: rgba(15, 23, 42, 0.14);
+}
+
+html[data-theme="dark"] #v2FanoutBar.v2-fanout-bar {
+    background: rgba(15, 23, 42, 0.94);
+    border-color: rgba(148, 163, 184, 0.28);
+}
+
+html[data-theme="dark"] .v2-fanout-btn-secondary {
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.38);
+}
+
+html[data-theme="dark"] .v2-fanout-btn-ghost {
+    background: rgba(148, 163, 184, 0.14);
+    color: #e2e8f0;
+    border-color: rgba(148, 163, 184, 0.3);
+}
+
+@media (max-width: 720px) {
+    .v2-fanout-entry-bar {
+        width: 94vw;
+    }
+
+    #v2FanoutBar.v2-fanout-bar,
+    body.v2-dock-visible #v2FanoutBar.v2-fanout-bar {
+        left: 12px;
+        right: 12px;
+        transform: none;
+        width: auto;
+        max-width: none;
+        border-radius: 20px;
+        padding: 10px 12px;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--v2-fanout-dock-h, 0px) + 12px);
+    }
+
+    body:not(.v2-dock-visible) #v2FanoutBar.v2-fanout-bar {
+        bottom: max(14px, env(safe-area-inset-bottom));
+    }
+
+    .v2-fanout-bar-actions {
+        width: 100%;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+    }
+
+    .v2-fanout-btn {
+        height: 36px;
+        padding: 0 12px;
+        font-size: 13px;
+    }
+}
+
+/* 4. 轻量群发文字弹窗 #v2FanoutTextDialog */
+.v2-fanout-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 18;
+    background: rgba(15, 23, 42, 0.56);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+.v2-fanout-modal-backdrop[hidden] {
+    display: none !important;
+}
+
+.v2-fanout-modal-card {
+    width: min(420px, 100%);
+    background: var(--surface-glass-strong, #ffffff);
+    color: var(--v2-text, #0f172a);
+    border: 1px solid var(--v2-glass-border, rgba(15, 23, 42, 0.14));
+    border-radius: 20px;
+    padding: 20px 22px;
+    box-shadow: 0 18px 46px rgba(15, 23, 42, 0.28);
+    box-sizing: border-box;
+}
+
+.v2-fanout-modal-title {
+    margin: 0 0 12px;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.v2-fanout-textarea {
+    width: 100%;
+    min-height: 96px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--v2-glass-border, rgba(15, 23, 42, 0.18));
+    background: var(--bg-color, #ffffff);
+    color: var(--v2-text, #0f172a);
+    font-size: 14px;
+    line-height: 1.5;
+    resize: vertical;
+    box-sizing: border-box;
+    outline: none;
+}
+
+.v2-fanout-textarea:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.v2-fanout-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+html[data-theme="dark"] .v2-fanout-modal-card {
+    background: rgba(15, 23, 42, 0.96);
+    color: #f1f5f9;
+    border-color: rgba(148, 163, 184, 0.28);
+}
+
+html[data-theme="dark"] .v2-fanout-textarea {
+    background: rgba(30, 41, 59, 0.9);
+    color: #f1f5f9;
+    border-color: rgba(148, 163, 184, 0.3);
+}
+/* ===== M9_FANOUT_AND_RX_BUTTONS_END ===== */

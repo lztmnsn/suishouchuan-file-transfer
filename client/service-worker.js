@@ -47,6 +47,8 @@ const urlsToCache = [
     'scripts/transfer-hub.js',
     'scripts/ux-lifecycle-model.js',
     'scripts/ux-lifecycle.js',
+    'scripts/fanout-scheduler.js',
+    'scripts/ux-fanout.js',
     'scripts/clipboard.js',
     'sounds/blop.mp3',
     'images/favicon-96x96.png',
@@ -61,7 +63,7 @@ function isDynamicPath(pathname) {
         || pathname.startsWith('/probe/');
 }
 
-// hotfix-qr-dedup-1: install 阶段强制穿透 HTTP 缓存拉取最新静态资源
+// m9-fanout-and-rxbtn-1: install 阶段强制穿透 HTTP 缓存拉取最新静态资源（含多选群发与收件按钮美化）
 self.addEventListener('install', function (event) {
     event.waitUntil(
         caches.open(CACHE_NAME)
