@@ -4,7 +4,7 @@
  * Based on Snapdrop (commit f88d46e, GPL-3.0 License)
  */
 
-const CACHE_NAME = 'suishouchuan-v3.0.1';
+const CACHE_NAME = 'suishouchuan-v3.1.0';
 const urlsToCache = [
     './',
     'index.html',
@@ -26,6 +26,7 @@ const urlsToCache = [
     'scripts/opfs-bridge.js',
     'scripts/ux-motion.js',
     'scripts/ux-room-guide.js',
+    'scripts/v31-inline-room.js',
     'scripts/ux-conn-model.js',
     'scripts/ux-conn-card.js',
     'scripts/ux-transfer-model.js',

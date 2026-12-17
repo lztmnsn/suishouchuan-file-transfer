@@ -29,7 +29,7 @@
         }
         const effective = getEffectiveTheme();
         const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', effective === 'dark' ? '#000000' : '#F5F5F7');
+        if (meta) meta.setAttribute('content', effective === 'dark' ? '#090B10' : '#F6F7FA');
         const pathEl = document.getElementById('themeIconPath');
         if (pathEl) pathEl.setAttribute('d', effective === 'dark' ? SUN_PATH : MOON_PATH);
         const btn = document.getElementById('btnThemeToggle');

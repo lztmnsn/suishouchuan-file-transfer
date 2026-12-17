@@ -6,7 +6,7 @@
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <title>随手传</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#F5F5F7">
+    <meta name="theme-color" content="#F6F7FA">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="随手传">
@@ -23,41 +23,33 @@
         <div class="v3-header-inner">
             <div class="v3-brand">
                 <span class="v3-brand-mark" aria-hidden="true">
-                    <svg viewBox="0 0 24 24">
-                        <path d="M21 3L10 14"></path>
-                        <path d="M21 3L14 21L10 14L3 10L21 3Z"></path>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M22 2L11 13"/>
+                        <path d="M22 2L15 22L11 13L2 9L22 2Z"/>
                     </svg>
                 </span>
                 <span class="v3-brand-name">随手传</span>
             </div>
-
             <div class="v3-header-actions">
-                <!-- 状态 A：局域网态（未进房间） -->
-                <button type="button" id="btnOpenRoomModal" class="v3-icon-btn" title="跨网房间" aria-label="跨网房间"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h2.5v2.5"/><path d="M21 14v3.5"/><path d="M14 21h3.5"/><path d="M21 21h.01"/></svg></button>
-
-                <!-- 状态 B：已在房间内（严格与状态 A 互斥，房内 100% 隐藏创建/加入/扫码） -->
-                <button type="button" id="btnRoomPill" class="v3-room-pill" hidden title="点击查看二维码与房间码">
-                    <span>房间</span>
-                    <span id="roomCodeValue" class="v3-room-code"></span>
-                    <span class="v3-room-sep">·</span>
-                    <span><span id="roomMemberCount">1</span>人</span>
-                    <span id="roomCountdown" class="v3-room-countdown" hidden></span>
+                <button type="button" id="btnScanQr" class="v3-icon-btn" title="扫一扫" aria-label="扫一扫">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 8V6a2 2 0 0 1 2-2h2"/>
+                        <path d="M16 4h2a2 2 0 0 1 2 2v2"/>
+                        <path d="M20 16v2a2 2 0 0 1-2 2h-2"/>
+                        <path d="M8 20H6a2 2 0 0 1-2-2v-2"/>
+                        <line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
                 </button>
-                <button type="button" id="btnLeaveRoom" class="v3-btn-leave" hidden>退出</button>
-
-                <!-- 传输记录图标（平时静谧，有任务/未读时亮小蓝点） -->
-                <button type="button" id="btnTransferHub" class="v3-icon-btn" title="传输记录" aria-label="传输记录" data-hub-state="idle">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M7 16V4M7 4L3 8M7 4L11 8"></path>
-                        <path d="M17 8V20M17 20L13 16M17 20L21 16"></path>
+                <button type="button" id="btnTransferHub" class="v3-icon-btn" data-hub-state="idle" title="传输记录" aria-label="传输记录">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M7 16V4m0 0L3 8m4-4l4 4"/>
+                        <path d="M17 8v12m0 0l4-4m-4 4l-4-4"/>
                     </svg>
                     <span id="transferHubBadge" class="v3-hub-badge" hidden>0</span>
                 </button>
-
-                <!-- 一键昼/夜切换 -->
-                <button type="button" id="btnThemeToggle" class="v3-icon-btn" title="切换深浅外观" aria-label="切换深浅外观">
-                    <svg viewBox="0 0 24 24" aria-hidden="true" id="themeIconSvg">
-                        <path id="themeIconPath" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                <button type="button" id="btnThemeToggle" class="v3-icon-btn" title="切换外观" aria-label="切换外观">
+                    <svg id="themeIconSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path id="themeIconPath" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
                     </svg>
                 </button>
             </div>
@@ -68,36 +60,95 @@
     <main class="v3-stage">
         <div id="browserHint" class="v3-browser-hint" hidden></div>
 
-        <!-- 大教室(>10台) Spotlight 风格搜索框：严格位于 <x-peers> 之前以保护相邻兄弟选择器 -->
+        <!-- v3.1.0 进房后中央直展内联房间邀请卡（严格位于 <x-peers> 之前以保护相邻兄弟选择器） -->
+        <section id="v3InlineRoomCard" class="v3-inline-room" hidden data-has-peers="0" data-room-state="hidden" aria-label="跨网房间">
+            <div class="v3-inline-room-head">
+                <div class="v3-inline-room-id">
+                    <span class="v3-inline-live-dot" aria-hidden="true"></span>
+                    <span class="v3-inline-room-title v3-inline-room-title-wait">跨网房间已就绪</span>
+                    <span class="v3-inline-room-title v3-inline-room-title-compact">房间</span>
+                    <button type="button" id="inlineRoomHeaderCode" class="v3-inline-header-code" title="点击复制房间码">------</button>
+                    <span class="v3-inline-room-meta">
+                        <span id="inlineRoomMemberCount" class="v3-inline-room-pill">1 / 100 人</span>
+                        <span id="inlineRoomCountdown" class="v3-inline-countdown" hidden></span>
+                    </span>
+                </div>
+                <div class="v3-inline-room-ops">
+                    <button type="button" id="btnInlineToggleQr" class="v3-inline-toggle-btn" aria-expanded="false">
+                        <span id="inlineToggleLabel">展开邀请码</span>
+                        <svg class="v3-inline-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="6 9 12 15 18 9"/>
+                        </svg>
+                    </button>
+                    <button type="button" id="btnInlineLeaveRoom" class="v3-inline-leave-sm">退出</button>
+                </div>
+            </div>
+            <div class="v3-inline-room-collapse">
+                <div class="v3-inline-room-body">
+                    <div class="v3-inline-room-body-inner">
+                        <div class="v3-inline-qr-wrap">
+                            <div class="v2-qr-white-box">
+                                <img id="inlineQrImage" alt="跨网房间二维码" width="176" height="176">
+                            </div>
+                        </div>
+                        <button type="button" id="inlineRoomCodeSlots" class="v3-inline-code-slots" title="点击复制 6 位房间码" aria-label="点击复制 6 位房间码"></button>
+                        <div id="inlineShareUrlRow" class="v3-inline-url-row" role="button" tabindex="0" title="点击复制分享链接">
+                            <svg class="v3-inline-url-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                            </svg>
+                            <span id="inlineShareUrlText" class="v3-inline-url-text"></span>
+                        </div>
+                        <div class="v3-inline-actions">
+                            <button type="button" id="btnInlineCopyLink" class="v3-btn v3-btn-primary">复制链接</button>
+                            <button type="button" id="btnInlineCopyCode" class="v3-btn v3-btn-secondary">复制房号</button>
+                        </div>
+                        <div class="v3-inline-foot">
+                            <button type="button" id="btnInlineLeaveBottom" class="v3-inline-leave-bottom">退出房间</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 大教室设备搜索栏：严格位于 <x-peers> 之前以保护相邻兄弟选择器 -->
         <div id="v2RoomSearchBar" class="v2-room-search-bar" hidden role="search" aria-label="搜索设备">
             <span class="v2-search-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="M20 20L16.65 16.65"></path></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"/>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
             </span>
-            <input id="v2PeerSearchInput" type="search" placeholder="搜索设备…" autocomplete="off" spellcheck="false">
-            <span id="v2PeerSearchCount" class="v2-search-count">共 0 台</span>
+            <input id="v2PeerSearchInput" type="search" placeholder="搜索设备昵称或型号…" autocomplete="off" spellcheck="false">
+            <span id="v2PeerSearchCount" class="v2-search-count">共 0 台设备</span>
             <button id="v2PeerSearchClear" type="button" class="v2-search-clear" hidden>清空</button>
         </div>
 
-        <!-- 设备网格与空状态必须严格相邻 -->
         <x-peers class="center"></x-peers>
         <x-no-peers id="emptyStateCard" class="v3-empty" data-empty-mode="lan">
             <div class="v3-ripple-stage" aria-hidden="true">
                 <span class="v3-ripple-ring"></span>
                 <span class="v3-ripple-ring"></span>
                 <span class="v3-ripple-ring"></span>
-                <div class="v3-ripple-core">
-                    <svg viewBox="0 0 24 24">
-                        <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
-                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-                        <circle cx="12" cy="19.5" r="1.2" fill="currentColor" stroke="none"></circle>
+                <span class="v3-ripple-core">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+                        <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                        <line x1="12" y1="20" x2="12.01" y2="20"/>
                     </svg>
-                </div>
+                </span>
             </div>
-            <h2 id="uxEmptyTitle" class="v3-empty-title">等待附近设备</h2>
-            <p id="uxEmptySub" class="v3-empty-sub">同 Wi-Fi 自动发现，跨网可点右上角</p>
-            <button type="button" id="btnEmptyOpenRoom" class="v3-empty-link">创建或加入跨网房间 &#8250;</button>
-                <button type="button" id="btnEmptyShowQr" class="v3-empty-cta" hidden>分享二维码</button>
+            <h1 id="uxEmptyTitle" class="v3-empty-title">正在寻找附近设备</h1>
+            <p id="uxEmptySub" class="v3-empty-sub">同 Wi-Fi 自动发现，跨网可点下方或右上角扫一扫</p>
+            <button type="button" id="btnEmptyOpenRoom" class="v3-empty-link v3-empty-primary-btn">创建或加入房间</button>
+            <button type="button" id="btnEmptyShowQr" class="v3-empty-cta" hidden>分享二维码</button>
         </x-no-peers>
+
+        <!-- 局域网已有设备态（>=1 台且未进房）网格下方克制次级链接 -->
+        <div id="v3LanPeersRoomWrap" class="v3-lan-peers-room-wrap">
+            <button type="button" id="btnPeersOpenRoom" class="v3-empty-link v3-peers-room-link">创建或加入跨网房间 &#8250;</button>
+        </div>
     </main>
 
     <!-- 极简单行页脚 -->
@@ -106,7 +157,7 @@
             本机：<span id="displayName">加载中…</span>
         </button>
         <span class="v3-footer-sep" aria-hidden="true">·</span>
-        <button type="button" id="appVersion" class="v3-footer-btn" title="关于随手传">v3.0.1</button>
+        <button type="button" id="appVersion" class="v3-footer-btn" title="关于随手传">v3.1.0</button>
         <button type="button" id="v3DebugTrigger" class="v3-footer-btn" hidden>诊断</button>
     </footer>
 
@@ -122,15 +173,6 @@
             <div class="v3-join-row">
                 <input id="roomCodeInput" class="v3-input v3-input-code" type="text" maxlength="6" placeholder="ABC234" autocomplete="off" spellcheck="false" aria-label="6 位房间码">
                 <button type="button" id="btnJoinConfirm" class="v3-btn v3-btn-secondary">加入</button>
-                <button type="button" id="btnScanQr" class="v3-scan-icon-btn" title="扫码加入" aria-label="扫码加入">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M4 8V5a1 1 0 0 1 1-1h3"></path>
-                        <path d="M20 8V5a1 1 0 0 0-1-1h-3"></path>
-                        <path d="M4 16v3a1 1 0 0 0 1 1h3"></path>
-                        <path d="M20 16v3a1 1 0 0 1-1 1h-3"></path>
-                        <line x1="6" y1="12" x2="18" y2="12"></line>
-                    </svg>
-                </button>
             </div>
             <div id="rejoinBanner" class="v3-rejoin-foot" hidden>
                 <button type="button" id="rejoinRoomBtn" class="v3-rejoin-link">
@@ -321,7 +363,7 @@
                 <button type="button" id="btnCloseAboutModal" class="v3-close-btn" aria-label="关闭">&times;</button>
             </div>
             <p style="margin:0 0 10px;font-size:14.5px;color:var(--text);">
-                极简跨端文件与文字传输系统（<strong id="v3AboutVersion">v3.0.1</strong>）。
+                极简跨端文件与文字传输系统（<strong id="v3AboutVersion">v3.1.0</strong>）。
             </p>
             <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-2);line-height:1.6;">
                 基于 WebRTC 端对端加密直连与自动中继，支持同网发现、跨网百人房间、4GB 流式落盘与断点续传。
@@ -420,6 +462,7 @@
     <script src="scripts/opfs-bridge.js"></script>
     <script src="scripts/ux-motion.js"></script>
     <script src="scripts/ux-room-guide.js"></script>
+    <script src="scripts/v31-inline-room.js"></script>
     <script src="scripts/ux-conn-model.js"></script>
     <script src="scripts/ux-conn-card.js"></script>
     <script src="scripts/ux-transfer-model.js"></script>

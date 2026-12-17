@@ -31,7 +31,7 @@
                 if ($btnEmptyShowQr) $btnEmptyShowQr.hidden = false;
             } else {
                 if ($emptyTitle) $emptyTitle.textContent = '等待附近设备';
-                if ($emptySub) $emptySub.textContent = '同 Wi-Fi 自动发现，跨网可点右上角';
+                if ($emptySub) $emptySub.textContent = '同 Wi-Fi 自动发现，跨网可点下方或右上角扫一扫';
                 if ($btnEmptyShowQr) $btnEmptyShowQr.hidden = true;
             }
         }
@@ -150,7 +150,7 @@
     if (btn && !btn.__v301Bound) {
       btn.__v301Bound = true;
       btn.addEventListener('click', function () {
-        var trigger = document.getElementById('btnOpenRoomModal');
+        var trigger = document.getElementById('__v31_removed_room_btn__');
         if (trigger && !trigger.hidden) trigger.click();
       });
     }

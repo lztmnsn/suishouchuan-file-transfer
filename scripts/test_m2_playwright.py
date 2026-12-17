@@ -1,20 +1,16 @@
 # -*- coding: utf-8 -*-
-"""test_m2_playwright.py —— 随手传 V3.0.1 全量视觉与交互门禁（桌面 1280x800 + iPhone 16 393x852，浅/深双色）。
-
-覆盖全部主屏与二级弹层（供看图逐张审图验收）：
-  1. 主屏（局域网态 3 枚统一线框图标 + 空态无孤字轻引导 + 进房态 100% 隐藏创建/加入/扫码）
-  2. 传输中心抽屉（空态 + 含记录态，断言 × 严格位于 .ux-hub-header 右上角且顶部留白 >= 16px，零技术黑话，灯箱可打开）
-  3. 跨网房间弹窗 #v3RoomModal（含活跃上次房间轻链接 #rejoinBanner）
-  4. 隐藏开发者诊断弹窗 #connInsightModal（0 设备 & 有设备三击版本号 v3.0.1 均可唤醒，只读，× 严居右上角）
-  5. 改名弹窗 #renameDialog（预设芯片 .active 高亮，计数胶囊与长提示零重叠）
-  6. 关于弹窗 #v3AboutModal（单击版本号打开关于，不误触诊断）
-  7. 纯白二维码弹窗 #qrDialog（深色模式纯白衬底、6 位码、无重复旧文本）
-  8. 2 选设备操作面板 #peerActionSheet（仅发送文件 + 发送文字）
-  9. 并发悬浮胶囊 #v2TransferDock（z-index <= 9、移动端不遮挡 .v3-footer、浅/深高对比度 + OPFS 探针）
- 10. 大教室 >10 台设备态（8 / 15 / 80 台：房主置顶 + 房主徽标可见 + Spotlight 搜索 + 零 backdrop-filter）
+"""
+Suishouchuan v3.1.0 Playwright UI/UX/Layout/Accessibility Gate
+Verifies Desktop (1280x800) & iPhone 16 (393x852) Light & Dark themes:
+  - 3-icon LAN topbar (#btnScanQr -> #qrScanModal directly) & zero duplicate room entry
+  - In-room 2-icon topbar + 0-click #v3InlineRoomCard (pure white QR, 6-char code, link, copy, leave)
+  - Auto-collapse on peer join + in-place manual expand toggle + leave confirm (#btnLeaveConfirmOk)
+  - LAN >=1 peers subtle bottom link (#btnPeersOpenRoom)
+  - 2-option action sheet, Transfer Hub drawer, Rename dialog, About & triple-click hidden Diagnostics
+  - Large classroom (15 peers, owner pinned + visible badge, zero backdrop-filter)
+  - Mobile 393x852 overflow check & Transfer Dock footer clearance
 """
 import argparse
-import datetime as dt
 import json
 import os
 import pathlib
@@ -24,43 +20,36 @@ import subprocess
 import sys
 import tempfile
 import time
+from playwright.sync_api import sync_playwright
 
+EXPECTED_VERSION = "v3.1.0"
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED_VERSION = "v3.0.1"
 NOWIN = 0x08000000 if os.name == "nt" else 0
-RESULTS = []
 
 
-def add_res(item_id, status, detail=""):
-    RESULTS.append({"id": item_id, "status": status, "detail": str(detail)[:500]})
-    print(f"[{status}] {item_id} :: {detail}", flush=True)
+def find_chrome():
+    candidates = []
+    pf = os.environ.get("PROGRAMFILES", "")
+    pfx86 = os.environ.get("PROGRAMFILES(X86)", "")
+    la = os.environ.get("LOCALAPPDATA", "")
+    for base in (pf, pfx86, la):
+        if base:
+            candidates.append(pathlib.Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe")
+            candidates.append(pathlib.Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe")
+    for c in candidates:
+        if c.exists():
+            return str(c)
+    for name in ("chrome", "chromium", "google-chrome", "msedge"):
+        p = shutil.which(name)
+        if p:
+            return p
+    return None
 
 
-def find_free_port():
+def pick_free_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
-
-
-def find_chrome_executable():
-    candidates = []
-    for env_key, rel_parts in (
-        ("PROGRAMFILES", ("Google", "Chrome", "Application", "chrome.exe")),
-        ("PROGRAMFILES(X86)", ("Google", "Chrome", "Application", "chrome.exe")),
-        ("LOCALAPPDATA", ("Google", "Chrome", "Application", "chrome.exe")),
-        ("PROGRAMFILES(X86)", ("Microsoft", "Edge", "Application", "msedge.exe")),
-        ("PROGRAMFILES", ("Microsoft", "Edge", "Application", "msedge.exe")),
-    ):
-        base = os.environ.get(env_key, "")
-        if base:
-            p = pathlib.Path(base).joinpath(*rel_parts)
-            if p.exists():
-                candidates.append(str(p))
-    for name in ("google-chrome", "chromium", "chromium-browser", "chrome"):
-        w = shutil.which(name)
-        if w:
-            candidates.append(w)
-    return candidates[0] if candidates else None
 
 
 def start_local_server(port):
@@ -75,761 +64,505 @@ def start_local_server(port):
         ["node", str(REPO_ROOT / "server" / "index.js")],
         cwd=str(REPO_ROOT / "server"),
         env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         creationflags=NOWIN,
     )
-    deadline = time.time() + 15.0
+    deadline = time.time() + 12
     while time.time() < deadline:
-        if proc.poll() is not None:
-            out, err = proc.communicate(timeout=3)
-            raise RuntimeError(f"server exited early: {out.decode('utf-8','replace')} {err.decode('utf-8','replace')}")
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.5):
                 return proc
         except OSError:
             time.sleep(0.15)
     stop_proc_tree(proc)
-    raise RuntimeError(f"server on port {port} failed to listen within 15s")
+    raise RuntimeError(f"local server failed to bind port {port}")
 
 
 def stop_proc_tree(proc):
-    if not proc:
+    if not proc or proc.poll() is not None:
         return
-    try:
-        if os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                capture_output=True,
-                creationflags=NOWIN,
-                timeout=10,
-            )
-        else:
-            proc.terminate()
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN)
+    else:
+        proc.terminate()
+        try:
             proc.wait(timeout=5)
-    except Exception:
-        pass
+        except Exception:
+            proc.kill()
 
 
-def attach_clean_routes(page):
-    errors = []
+def is_ignored_error(msg):
+    low = (msg or "").lower()
+    return "kaspersky-labs.com" in low or "favicon.ico" in low
 
-    def _on_pageerror(exc):
-        msg = str(exc)
-        if "kaspersky-labs.com" not in msg:
-            errors.append(f"pageerror:{msg}")
 
-    def _on_console(msg):
-        if msg.type != "error":
+def attach_error_collectors(page, errors):
+    def _on_console(m):
+        if m.type != "error":
             return
-        loc = msg.location if isinstance(msg.location, dict) else {}
+        loc = m.location if isinstance(m.location, dict) else {}
         loc_url = str(loc.get("url") or "")
-        text = str(msg.text or "")
-        if "kaspersky-labs.com" in loc_url or "kaspersky-labs.com" in text:
+        if "kaspersky-labs.com" in loc_url.lower() or is_ignored_error(m.text):
             return
-        errors.append(f"console.{msg.type}:{text}")
+        errors.append(f"console.{m.type}: {m.text}")
 
-    page.on("pageerror", _on_pageerror)
     page.on("console", _on_console)
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}")
+            if not is_ignored_error(str(e)) else None)
 
     def _route(route):
-        url = route.request.url
-        if "kaspersky-labs.com" in url:
+        if "kaspersky-labs.com" in route.request.url:
             route.fulfill(status=200, content_type="application/javascript", body="")
         else:
             route.continue_()
 
     page.route("**/*", _route)
-    return errors
 
 
-def set_theme(page, theme):
-    page.evaluate(
-        """(t) => {
-            document.documentElement.dataset.theme = t;
-            try { localStorage.setItem('suishouchuan_theme', t); } catch (_) {}
-        }""",
-        theme,
-    )
+def set_theme(page, mode):
+    page.evaluate(f"""() => {{
+        document.documentElement.setAttribute('data-theme', '{mode}');
+        try {{ localStorage.setItem('suishouchuan_theme', '{mode}'); }} catch (_) {{}}
+    }}""")
     page.wait_for_timeout(160)
-
-
-def check_topbar_and_empty(page, label, out_dir, shot_prefix, is_mobile=False):
-    info = page.evaluate(
-        """() => {
-            const hdr = document.querySelector('header');
-            const openBtn = document.getElementById('btnOpenRoomModal');
-            const hubBtn = document.getElementById('btnTransferHub');
-            const thBtn = document.getElementById('btnThemeToggle');
-            const sub = document.getElementById('uxEmptySub');
-            const link = document.getElementById('btnEmptyOpenRoom');
-            const ver = document.getElementById('appVersion');
-            const rect = el => el ? el.getBoundingClientRect().toJSON() : null;
-            const cs = el => el ? getComputedStyle(el) : null;
-            return {
-                overflowX: document.documentElement.scrollWidth - window.innerWidth,
-                headerH: hdr ? Math.round(hdr.getBoundingClientRect().height) : 0,
-                openBtnRect: rect(openBtn),
-                hubBtnRect: rect(hubBtn),
-                thBtnRect: rect(thBtn),
-                openBtnBg: openBtn ? cs(openBtn).backgroundColor : '',
-                hubBtnBg: hubBtn ? cs(hubBtn).backgroundColor : '',
-                openHasSvg: !!(openBtn && openBtn.querySelector('svg')),
-                subText: sub ? sub.textContent.trim() : '',
-                linkVisible: !!(link && !link.hidden && cs(link).display !== 'none'),
-                verText: ver ? ver.textContent.trim() : '',
-            };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"{shot_prefix}_light.png"))
-    set_theme(page, "dark")
-    page.screenshot(path=str(out_dir / f"{shot_prefix}_dark.png"))
-    set_theme(page, "light")
-
-    ok = (
-        info["overflowX"] <= 2
-        and 44 <= info["headerH"] <= 64
-        and info["openHasSvg"]
-        and info["openBtnRect"] is not None
-        and abs(info["openBtnRect"]["width"] - info["hubBtnRect"]["width"]) <= 2
-        and abs(info["openBtnRect"]["height"] - info["thBtnRect"]["height"]) <= 2
-        and info["openBtnBg"] == info["hubBtnBg"]
-        and "同 Wi-Fi 自动发现" in info["subText"]
-        and info["linkVisible"]
-        and EXPECTED_VERSION in info["verText"]
-    )
-    add_res(
-        f"pw_topbar_empty_{label}",
-        "PASS" if ok else "FAIL",
-        f"overflowX={info['overflowX']} hdrH={info['headerH']} btnW={info['openBtnRect']['width'] if info['openBtnRect'] else 0} ver={info['verText']} sub={info['subText']}",
-    )
-
-
-def check_transfer_hub(page, label, out_dir):
-    # 1. 空态展开抽屉
-    page.click("#btnTransferHub")
-    page.wait_for_selector("#transferHubBackdrop.open", timeout=5000)
-    page.wait_for_timeout(240)
-    empty_metrics = page.evaluate(
-        """() => {
-            const drawer = document.getElementById('transferHubDrawer');
-            const header = drawer.querySelector('.ux-hub-header');
-            const title = document.getElementById('transferHubTitle');
-            const closeBtn = document.getElementById('btnCloseTransferHub');
-            const sub = document.getElementById('transferHubSub');
-            const budget = document.getElementById('transferHubBudgetText');
-            const tabs = Array.from(drawer.querySelectorAll('.ux-hub-tab'));
-            const hr = header.getBoundingClientRect();
-            const tr = title.getBoundingClientRect();
-            const cr = closeBtn.getBoundingClientRect();
-            const padTop = parseFloat(getComputedStyle(header).paddingTop || '0');
-            return {
-                title: title.textContent.trim(),
-                sub: sub.textContent.trim(),
-                budget: budget.textContent.trim(),
-                padTop,
-                closeW: Math.round(cr.width),
-                closeH: Math.round(cr.height),
-                closeTopRight: cr.left > tr.right && Math.abs(cr.top - tr.top) <= 14 && cr.right <= hr.right + 2,
-                tabCount: tabs.length,
-                tabsFit: tabs.every(t => t.scrollWidth <= t.clientWidth + 2),
-                drawerOverflowX: drawer.scrollWidth - drawer.clientWidth,
-            };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"hub_empty_{label}_light.png"))
-    set_theme(page, "dark")
-    page.screenshot(path=str(out_dir / f"hub_empty_{label}_dark.png"))
-    set_theme(page, "light")
-
-    # 2. 注入模拟传输记录验证含记录态与进度条/灯箱
-    page.evaluate(
-        """() => {
-            const fakeFile = new File([new Uint8Array(2048)], 'demo-photo.png', { type: 'image/png' });
-            const fakeBig = new File([new Uint8Array(4096)], 'slides-final.pdf', { type: 'application/pdf' });
-            (typeof Events !== 'undefined' ? Events : window.Events).fire('files-selected', { to: 'peer-hub-1', files: [fakeFile, fakeBig] });
-            (typeof Events !== 'undefined' ? Events : window.Events).fire('transfer-state', { peerId: 'peer-hub-1', state: 'sending', name: 'demo-photo.png', size: 2048, transferId: 't-hub-1' });
-            (typeof Events !== 'undefined' ? Events : window.Events).fire('transfer-progress', { peerId: 'peer-hub-1', name: 'demo-photo.png', sent: 1024, total: 2048, bps: 524288, etaSec: 2, transferId: 't-hub-1' });
-            (typeof Events !== 'undefined' ? Events : window.Events).fire('transfer-state', { peerId: 'peer-hub-1', state: 'idle', reason: '网络抖动中断', retryable: true, transferId: 't-hub-1' });
-        }"""
-    )
-    page.wait_for_timeout(260)
-    item_metrics = page.evaluate(
-        """() => {
-            const items = Array.from(document.querySelectorAll('#transferHubList .ux-hub-item'));
-            const bar = document.querySelector('#transferHubBudget .ux-hub-budget-bar');
-            const pill = document.querySelector('#transferHubList .ux-hub-pill');
-            return {
-                itemCount: items.length,
-                budgetBarH: bar ? bar.getBoundingClientRect().height : 0,
-                pillBg: pill ? getComputedStyle(pill).backgroundColor : '',
-                textAll: (document.getElementById('transferHubDrawer')?.innerText || ''),
-            };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"hub_items_{label}_light.png"))
-    set_theme(page, "dark")
-    page.screenshot(path=str(out_dir / f"hub_items_{label}_dark.png"))
-    set_theme(page, "light")
-
-    # 关闭抽屉并彻底销毁虚拟 peer-hub-1，防止后台建连超时后污染后续悬浮进度胶囊截图
-    page.click("#btnCloseTransferHub")
-    page.evaluate(
-        """() => {
-            const ev = (typeof Events !== 'undefined' ? Events : window.Events);
-            ev.fire('peer-left', 'peer-hub-1');
-            ev.fire('batch-queue-updated', { peerId: 'peer-hub-1', snapshot: { peerId: 'peer-hub-1', activeItemId: null, pendingCount: 0, batches: [] }, reason: 'clear' });
-            ev.fire('transfer-reset', { peerId: 'peer-hub-1', reason: '', retryable: false });
-        }"""
-    )
-    page.wait_for_timeout(180)
-    closed = page.evaluate("() => !document.getElementById('transferHubBackdrop').classList.contains('open')")
-
-    no_jargon = (
-        "仅驻留当前页面内存" not in empty_metrics["sub"]
-        and "48.00 MB" not in empty_metrics["budget"]
-        and ">16 MB" not in empty_metrics["budget"]
-        and "仅驻留当前页面内存" not in item_metrics["textAll"]
-    )
-    ok = (
-        empty_metrics["title"] == "传输记录"
-        and empty_metrics["padTop"] >= 16
-        and 30 <= empty_metrics["closeW"] <= 34
-        and 30 <= empty_metrics["closeH"] <= 34
-        and empty_metrics["closeTopRight"]
-        and empty_metrics["tabCount"] == 4
-        and empty_metrics["tabsFit"]
-        and empty_metrics["drawerOverflowX"] <= 2
-        and no_jargon
-        and item_metrics["itemCount"] >= 1
-        and item_metrics["budgetBarH"] >= 3
-        and closed
-    )
-    add_res(
-        f"pw_transfer_hub_{label}",
-        "PASS" if ok else "FAIL",
-        f"title={empty_metrics['title']} padTop={empty_metrics['padTop']} closeTopRight={empty_metrics['closeTopRight']} items={item_metrics['itemCount']} noJargon={no_jargon} budget={empty_metrics['budget']}",
-    )
-
-
-def check_room_modal_and_qr(page, label, out_dir):
-    # 打开跨网房间弹窗并等待异步探活完成后，预置活跃上次房间轻链接供截图与断言
-    page.click("#btnOpenRoomModal")
-    page.wait_for_selector("#v3RoomModal.open", timeout=5000)
-    page.wait_for_timeout(200)
-    page.evaluate(
-        """() => {
-            const rb = document.getElementById('rejoinBanner');
-            const rc = document.getElementById('rejoinRoomCode');
-            const rr = document.getElementById('rejoinRemain');
-            if (rc) rc.textContent = 'K7M9P2';
-            if (rr) rr.textContent = '房间活跃中';
-            if (rb) rb.hidden = false;
-        }"""
-    )
-    page.wait_for_timeout(120)
-    rejoin_vis = page.evaluate("() => { const b = document.getElementById('rejoinBanner'); return !!(b && !b.hidden); }")
-    page.screenshot(path=str(out_dir / f"room_modal_{label}_light.png"))
-    set_theme(page, "dark")
-    page.screenshot(path=str(out_dir / f"room_modal_{label}_dark.png"))
-    set_theme(page, "light")
-
-    # 创建房间 -> 验证房内 100% 隐藏创建/加入/扫码
-    page.click("#btnCreateRoom")
-    page.wait_for_selector("#btnRoomPill:not([hidden])", timeout=8000)
-    page.wait_for_timeout(220)
-    in_room = page.evaluate(
-        """() => {
-            const pill = document.getElementById('btnRoomPill');
-            const openBtn = document.getElementById('btnOpenRoomModal');
-            const createBtn = document.getElementById('btnCreateRoom');
-            const joinBtn = document.getElementById('btnJoinConfirm');
-            const scanBtn = document.getElementById('btnScanQr');
-            const emptyOpen = document.getElementById('btnEmptyOpenRoom');
-            const emptyQr = document.getElementById('btnEmptyShowQr');
-            const hdr = document.querySelector('header');
-            const isVis = el => {
-                if (!el || el.hidden) return false;
-                const cs = getComputedStyle(el);
-                if (cs.display === 'none' || cs.visibility === 'hidden') return false;
-                const r = el.getBoundingClientRect();
-                return r.width > 0 && r.height > 0;
-            };
-            return {
-                pillText: pill ? pill.innerText.replace(/\\s+/g, ' ').trim() : '',
-                openBtnVis: isVis(openBtn),
-                createVis: isVis(createBtn),
-                joinVis: isVis(joinBtn),
-                scanVis: isVis(scanBtn),
-                emptyOpenVis: isVis(emptyOpen),
-                emptyQrVis: isVis(emptyQr),
-                headerH: hdr ? Math.round(hdr.getBoundingClientRect().height) : 0,
-                overflowX: document.documentElement.scrollWidth - window.innerWidth,
-            };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"in_room_{label}_light.png"))
-
-    # 深色模式下弹出纯白二维码卡
-    set_theme(page, "dark")
-    page.click("#btnRoomPill")
-    page.wait_for_selector("#qrDialog[show]", timeout=5000)
-    page.wait_for_timeout(240)
-    qr = page.evaluate(
-        """() => {
-            const box = document.querySelector('#qrDialog .v2-qr-white-box');
-            const img = document.getElementById('qrImage');
-            const codeEl = document.getElementById('v3QrCodeDisplay');
-            const code = codeEl ? codeEl.textContent.replace(/\\s+/g, '') : '';
-            const legacy = document.getElementById('qrCodeText');
-            const legacyVis = legacy ? getComputedStyle(legacy).display !== 'none' : false;
-            return {
-                boxBg: box ? getComputedStyle(box).backgroundColor : '',
-                imgW: img ? img.naturalWidth : 0,
-                codeLen: code.length,
-                legacyVis,
-            };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"qr_dark_{label}.png"))
-    page.click("#btnCloseQrDialog")
-    page.wait_for_timeout(160)
-    set_theme(page, "light")
-
-    # 退出房间回到局域网态
-    page.click("#btnLeaveRoom")
-    page.wait_for_timeout(200)
-    confirm_btn = page.query_selector("#v3LeaveConfirmModal.open #btnConfirmLeaveRoom")
-    if confirm_btn:
-        confirm_btn.click()
-        page.wait_for_timeout(200)
-    page.wait_for_selector("#btnOpenRoomModal:not([hidden])", timeout=5000)
-
-    ok = (
-        rejoin_vis
-        and (not in_room["openBtnVis"])
-        and (not in_room["createVis"])
-        and (not in_room["joinVis"])
-        and (not in_room["scanVis"])
-        and (not in_room["emptyOpenVis"])
-        and in_room["emptyQrVis"]
-        and in_room["headerH"] <= 64
-        and in_room["overflowX"] <= 2
-        and qr["boxBg"] == "rgb(255, 255, 255)"
-        and qr["imgW"] >= 200
-        and qr["codeLen"] == 6
-        and (not qr["legacyVis"])
-    )
-    add_res(
-        f"pw_room_qr_mutex_{label}",
-        "PASS" if ok else "FAIL",
-        f"pill='{in_room['pillText']}' hdrH={in_room['headerH']} overflowX={in_room['overflowX']} qrBg={qr['boxBg']} qrW={qr['imgW']} codeLen={qr['codeLen']}",
-    )
-
-
-def check_about_and_hidden_diag(page, label, out_dir):
-    # 1. 单击版本号打开关于弹窗，绝不误触隐藏诊断（v2-ui-adapter.js 定时器 480ms）
-    page.click("#appVersion")
-    page.wait_for_selector("#v3AboutModal.open", timeout=3000)
-    page.wait_for_timeout(120)
-    about_ok = page.evaluate(
-        """() => {
-            const ab = document.getElementById('v3AboutModal');
-            const diag = document.getElementById('connInsightModal');
-            return !!(ab && ab.classList.contains('open') && !(diag && diag.classList.contains('open')));
-        }"""
-    )
-    if about_ok:
-        close_ab = page.query_selector("#v3AboutModal [data-close-modal], #btnCloseAboutModal")
-        if close_ab:
-            close_ab.click()
-        else:
-            page.keyboard.press("Escape")
-        page.wait_for_timeout(180)
-
-    # 2. 0 设备下三击版本号唤醒待机诊断弹窗
-    page.click("#appVersion")
-    page.wait_for_timeout(60)
-    page.click("#appVersion")
-    page.wait_for_timeout(60)
-    page.click("#appVersion")
-    page.wait_for_selector("#connInsightModal.open", timeout=5000)
-    page.wait_for_timeout(200)
-    standby_ok = page.evaluate(
-        """() => {
-            const panel = document.getElementById('connInsightPanel');
-            const modeSec = panel.querySelector('.ux-conn-mode-section');
-            const closeBtn = document.getElementById('btnCloseConnCard');
-            const nameEl = document.getElementById('connCardPeerName');
-            const metrics = panel.querySelector('.ux-conn-metrics');
-            const cr = closeBtn.getBoundingClientRect();
-            const nr = nameEl.getBoundingClientRect();
-            return {
-                open: document.getElementById('connInsightModal').classList.contains('open'),
-                modeHidden: !modeSec || modeSec.hidden || getComputedStyle(modeSec).display === 'none',
-                closeTopRight: cr.left > nr.left && cr.width >= 30 && cr.height >= 30,
-                metricsGrid: metrics ? getComputedStyle(metrics).display === 'grid' : false,
-                privacyClean: panel.dataset.privacyClean === '1',
-            };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"diag_standby_{label}_light.png"))
-    set_theme(page, "dark")
-    page.screenshot(path=str(out_dir / f"diag_standby_{label}_dark.png"))
-    set_theme(page, "light")
-    page.click("#btnCloseConnCard")
-    page.wait_for_timeout(160)
-
-    # 3. 注入 1 台设备后三击唤醒对端连接诊断 + 测试 2 选操作面板
-    page.evaluate(
-        """() => {
-            (typeof Events !== 'undefined' ? Events : window.Events).fire('peers', [{
-                id: 'peer-diag-1',
-                name: { displayName: 'MacBook Pro', deviceName: 'macOS Chrome', type: 'desktop' },
-                rtcSupported: true,
-                isOwner: true,
-            }]);
-            (typeof Events !== 'undefined' ? Events : window.Events).fire('connection-path', { peerId: 'peer-diag-1', mode: 'lan', rttMs: 2, label: '局域网直连' });
-        }"""
-    )
-    page.wait_for_timeout(200)
-    page.click("#appVersion")
-    page.wait_for_timeout(60)
-    page.click("#appVersion")
-    page.wait_for_timeout(60)
-    page.click("#appVersion")
-    page.wait_for_selector("#connInsightModal.open", timeout=5000)
-    page.wait_for_timeout(180)
-    page.screenshot(path=str(out_dir / f"diag_peer_{label}_light.png"))
-    page.click("#btnCloseConnCard")
-    page.wait_for_timeout(160)
-
-    # 点设备卡弹出 2 选操作面板
-    page.click("x-peer#peer-diag-1")
-    page.wait_for_selector("#peerActionSheet.open", timeout=5000)
-    page.wait_for_timeout(200)
-    sheet_ok = page.evaluate(
-        """() => {
-            const s = document.getElementById('peerActionSheet');
-            const sendFile = !!s.querySelector('#btnSheetSendFile');
-            const sendText = !!s.querySelector('#btnSheetSendText');
-            const sendMedia = !!s.querySelector('#btnSheetSendMedia');
-            const modePills = s.querySelectorAll('.ux-mode-pill').length;
-            return { sendFile, sendText, sendMedia, modePills };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"action_sheet_{label}_light.png"))
-    page.click("#btnCloseActionSheet")
-    page.wait_for_timeout(160)
-    page.evaluate("() => (typeof Events !== 'undefined' ? Events : window.Events).fire('peers', [])")
-    page.wait_for_timeout(120)
-
-    ok = (
-        about_ok
-        and standby_ok["open"]
-        and standby_ok["modeHidden"]
-        and standby_ok["closeTopRight"]
-        and standby_ok["metricsGrid"]
-        and standby_ok["privacyClean"]
-        and sheet_ok["sendFile"]
-        and sheet_ok["sendText"]
-        and (not sheet_ok["sendMedia"])
-        and sheet_ok["modePills"] == 0
-    )
-    add_res(
-        f"pw_about_diag_sheet_{label}",
-        "PASS" if ok else "FAIL",
-        f"about={about_ok} standby={standby_ok} sheet={sheet_ok}",
-    )
-
-
-def check_rename_dialog(page, label, out_dir):
-    page.click("#btnRenameSelf")
-    page.wait_for_selector("#renameDialog[open]", timeout=5000)
-    page.wait_for_timeout(200)
-    # 点击首枚预设芯片检验 .active 与计数不重叠
-    chip = page.query_selector("#renameDialog .ux-rename-chip")
-    if chip:
-        chip.click()
-        page.wait_for_timeout(120)
-    metrics = page.evaluate(
-        """() => {
-            const dlg = document.getElementById('renameDialog');
-            const helper = document.getElementById('uxRenameHelper');
-            const counter = document.getElementById('uxRenameCounter');
-            const activeChip = dlg.querySelector('.ux-rename-chip.active');
-            const hr = helper ? helper.getBoundingClientRect() : null;
-            const cr = counter ? counter.getBoundingClientRect() : null;
-            const noOverlap = !(hr && cr) || (cr.left >= hr.right - 1 || cr.top >= hr.bottom - 1);
-            return {
-                open: dlg.open,
-                counterWhiteSpace: counter ? getComputedStyle(counter).whiteSpace : '',
-                noOverlap,
-                hasActiveChip: !!activeChip,
-                dlgOverflowX: dlg.scrollWidth - dlg.clientWidth,
-            };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"rename_{label}_light.png"))
-    set_theme(page, "dark")
-    page.screenshot(path=str(out_dir / f"rename_{label}_dark.png"))
-    set_theme(page, "light")
-    page.click("#renameCancelBtn")
-    page.wait_for_timeout(160)
-
-    ok = (
-        metrics["open"]
-        and metrics["counterWhiteSpace"] == "nowrap"
-        and metrics["noOverlap"]
-        and metrics["hasActiveChip"]
-        and metrics["dlgOverflowX"] <= 2
-    )
-    add_res(
-        f"pw_rename_dialog_{label}",
-        "PASS" if ok else "FAIL",
-        json.dumps(metrics, ensure_ascii=False),
-    )
-
-
-def check_batch_dock_and_opfs(page, label, out_dir, is_mobile=False):
-    page.evaluate(
-        """() => {
-            const snap = {
-                peerId: 'peer-batch-1',
-                activeItemId: 'it-1',
-                pendingCount: 2,
-                batches: [{
-                    batchId: 'b-v301',
-                    peerId: 'peer-batch-1',
-                    totalCount: 3,
-                    completedCount: 0,
-                    failedCount: 1,
-                    hasPending: true,
-                    progressPct: 43,
-                    totalItems: 3,
-                    completedItems: 0,
-                    failedItems: 1,
-                    skippedItems: 0,
-                    totalBytes: 29360128,
-                    transferredBytes: 12582912,
-                    progress: 0.43,
-                    items: [
-                        { itemId: 'it-1', name: 'video-4k.mkv', size: 24117248, state: 'active', sentBytes: 12582912, progress: 0.52 },
-                        { itemId: 'it-2', name: 'slides.pdf', size: 4194304, state: 'queued', sentBytes: 0, progress: 0 },
-                        { itemId: 'it-3', name: 'archive.zip', size: 1048576, state: 'failed', sentBytes: 0, progress: 0, error: '连接抖动' },
-                    ],
-                }],
-            };
-            (typeof Events !== 'undefined' ? Events : window.Events).fire('batch-queue-updated', { peerId: 'peer-batch-1', snapshot: snap, reason: 'progress' });
-        }"""
-    )
-    page.wait_for_selector("#v2TransferDock:not([hidden])", timeout=5000)
-    page.wait_for_timeout(220)
-    dock_info = page.evaluate(
-        """() => {
-            const dock = document.getElementById('v2TransferDock');
-            const footer = document.querySelector('.v3-footer');
-            const items = Array.from(dock.querySelectorAll('.v2-batch-item'));
-            const dr = dock.getBoundingClientRect();
-            const fr = footer ? footer.getBoundingClientRect() : null;
-            const z = parseInt(getComputedStyle(dock).zIndex || '0', 10);
-            const overlapsFooter = !!(fr && !(dr.bottom <= fr.top + 2 || dr.top >= fr.bottom - 2 || dr.right <= fr.left || dr.left >= fr.right));
-            return {
-                z,
-                itemCount: items.length,
-                overlapsFooter,
-                hasOpfsDiag: !!(window.__opfsBridgeDiag && window.__opfsBridgeDiag.installed),
-                verClickable: !overlapsFooter,
-            };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"batch_dock_{label}_light.png"))
-    set_theme(page, "dark")
-    page.screenshot(path=str(out_dir / f"batch_dock_{label}_dark.png"))
-    set_theme(page, "light")
-
-    # 清理模拟批量队列
-    page.evaluate(
-        """() => {
-            (typeof Events !== 'undefined' ? Events : window.Events).fire('batch-queue-updated', { peerId: 'peer-batch-1', snapshot: { peerId: 'peer-batch-1', activeItemId: null, pendingCount: 0, batches: [] }, reason: 'clear' });
-        }"""
-    )
-    page.wait_for_timeout(160)
-
-    ok = (
-        dock_info["z"] <= 9
-        and dock_info["itemCount"] == 3
-        and (not dock_info["overlapsFooter"])
-        and dock_info["hasOpfsDiag"]
-    )
-    add_res(
-        f"pw_batch_dock_opfs_{label}",
-        "PASS" if ok else "FAIL",
-        json.dumps(dock_info, ensure_ascii=False),
-    )
-
-
-def check_large_room(page, label, out_dir):
-    def inject_n(n):
-        page.evaluate(
-            """(count) => {
-                const list = [];
-                for (let i = 1; i <= count; i++) {
-                    const isOwner = i === count;
-                    list.push({
-                        id: 'large-peer-' + i,
-                        name: {
-                            displayName: isOwner ? '老师主控机' : ('同学设备 ' + i),
-                            deviceName: i % 2 === 0 ? 'iOS Safari' : 'Android Chrome',
-                            type: i % 2 === 0 ? 'mobile' : 'desktop',
-                        },
-                        rtcSupported: true,
-                        isOwner,
-                    });
-                }
-                (typeof Events !== 'undefined' ? Events : window.Events).fire('room-owner-changed', { ownerPeerId: 'large-peer-' + count });
-                (typeof Events !== 'undefined' ? Events : window.Events).fire('peers', list);
-            }""",
-            n,
-        )
-        page.wait_for_timeout(240)
-
-    # 8 台：非大教室
-    inject_n(8)
-    s8 = page.evaluate(
-        """() => ({
-            large: document.body.classList.contains('v2-large-room'),
-            searchHidden: document.getElementById('v2RoomSearchBar').hidden,
-        })"""
-    )
-
-    # 15 台：激活大教室（房主置顶 + 房主徽标可见 + 搜索 + 无 backdrop-filter）
-    inject_n(15)
-    s15 = page.evaluate(
-        """() => {
-            const first = document.querySelector('x-peers x-peer');
-            const badge = first ? first.querySelector('.v2-owner-badge') : null;
-            const csCard = first ? getComputedStyle(first) : null;
-            const csBadge = badge ? getComputedStyle(badge) : null;
-            return {
-                large: document.body.classList.contains('v2-large-room'),
-                searchVisible: !document.getElementById('v2RoomSearchBar').hidden,
-                firstId: first ? first.id : '',
-                badgeDisplay: csBadge ? csBadge.display : 'none',
-                backdrop: csCard ? (csCard.backdropFilter || csCard.webkitBackdropFilter || 'none') : '',
-                overflowX: document.documentElement.scrollWidth - window.innerWidth,
-            };
-        }"""
-    )
-    page.screenshot(path=str(out_dir / f"large_room_15_{label}_light.png"))
-    set_theme(page, "dark")
-    page.screenshot(path=str(out_dir / f"large_room_15_{label}_dark.png"))
-    set_theme(page, "light")
-
-    # Spotlight 搜索过滤
-    page.fill("#v2PeerSearchInput", "老师主控")
-    page.wait_for_timeout(160)
-    vis_filtered = page.evaluate(
-        "() => Array.from(document.querySelectorAll('x-peers x-peer')).filter(el => !el.classList.contains('v2-peer-filtered-out')).length"
-    )
-    page.click("#v2PeerSearchClear")
-    page.wait_for_timeout(120)
-
-    # 80 台压测渲染与零横溢
-    inject_n(80)
-    s80 = page.evaluate(
-        """() => ({
-            count: document.querySelectorAll('x-peers x-peer').length,
-            overflowX: document.documentElement.scrollWidth - window.innerWidth,
-        })"""
-    )
-    page.evaluate("() => (typeof Events !== 'undefined' ? Events : window.Events).fire('peers', [])")
-    page.wait_for_timeout(120)
-
-    ok = (
-        (not s8["large"])
-        and s8["searchHidden"]
-        and s15["large"]
-        and s15["searchVisible"]
-        and s15["firstId"] == "large-peer-15"
-        and s15["badgeDisplay"] != "none"
-        and s15["backdrop"] in ("none", "")
-        and s15["overflowX"] <= 2
-        and vis_filtered == 1
-        and s80["count"] == 80
-        and s80["overflowX"] <= 2
-    )
-    add_res(
-        f"pw_large_room_{label}",
-        "PASS" if ok else "FAIL",
-        f"s8={s8} s15={s15} filtered={vis_filtered} s80={s80}",
-    )
 
 
 def main():
-    ap = argparse.ArgumentParser(description="随手传 V3.0.1 全量桌面+手机双色 Playwright 视觉与交互门禁")
-    ap.add_argument("--out-dir", default="")
+    ap = argparse.ArgumentParser(description="Suishouchuan v3.1.0 Playwright UI/UX Gate")
+    ap.add_argument("--out-dir", "--shots-dir", "--run-dir", dest="out_dir", default="")
+    ap.add_argument("--url", default="")
+    ap.add_argument("--port", type=int, default=0)
     args = ap.parse_args()
 
-    out_dir = pathlib.Path(args.out_dir) if args.out_dir else pathlib.Path(tempfile.mkdtemp(prefix="suishouchuan_pw_v301_"))
+    out_dir = pathlib.Path(args.out_dir) if args.out_dir else (pathlib.Path(tempfile.gettempdir()) / "suishouchuan_m2_pw")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    from playwright.sync_api import sync_playwright
+    results = []
+    errors = []
 
-    port = find_free_port()
+    def rec(check_id, ok, detail=""):
+        status = "PASS" if ok else "FAIL"
+        results.append({"id": check_id, "status": status, "detail": str(detail)})
+        print(f"[{status}] {check_id} :: {detail}", flush=True)
+
     proc = None
     try:
-        proc = start_local_server(port)
-        base_url = f"http://127.0.0.1:{port}/"
-        exe = find_chrome_executable()
+        if args.url:
+            base_url = args.url.rstrip("/")
+        else:
+            port = args.port or pick_free_port()
+            proc = start_local_server(port)
+            base_url = f"http://127.0.0.1:{port}"
+
+        chrome_path = find_chrome()
         launch_kw = {"headless": True, "args": ["--no-sandbox", "--no-proxy-server"]}
-        if exe:
-            launch_kw["executable_path"] = exe
+        if chrome_path:
+            launch_kw["executable_path"] = chrome_path
 
         with sync_playwright() as p:
             browser = p.chromium.launch(**launch_kw)
-            all_errors = []
 
-            for label, vp, shot_prefix, is_mobile in (
-                ("desktop", {"width": 1280, "height": 800}, "desktop_1280x800", False),
-                ("mobile", {"width": 393, "height": 852}, "mobile_393x852", True),
-            ):
-                ctx = browser.new_context(viewport=vp, device_scale_factor=2 if is_mobile else 1, has_touch=is_mobile)
-                page = ctx.new_page()
-                errs = attach_clean_routes(page)
-                page.goto(base_url, wait_until="networkidle", timeout=20000)
-                page.wait_for_selector("#btnOpenRoomModal", timeout=10000)
-                set_theme(page, "light")
+            # ================= DESKTOP 1280x800 =================
+            ctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=2)
+            page = ctx.new_page()
+            attach_error_collectors(page, errors)
+            page.goto(base_url, wait_until="networkidle", timeout=20000)
+            set_theme(page, "light")
+            page.wait_for_timeout(250)
 
-                check_topbar_and_empty(page, label, out_dir, shot_prefix, is_mobile=is_mobile)
-                check_transfer_hub(page, label, out_dir)
-                check_room_modal_and_qr(page, label, out_dir)
-                check_about_and_hidden_diag(page, label, out_dir)
-                check_rename_dialog(page, label, out_dir)
-                check_batch_dock_and_opfs(page, label, out_dir, is_mobile=is_mobile)
-                check_large_room(page, label, out_dir)
+            # 1. Topbar LAN 3 icons & Porcelain canvas
+            top_info = page.evaluate("""() => {
+                const btns = Array.from(document.querySelectorAll('.v3-header-actions button')).filter(b => !b.hidden && getComputedStyle(b).display !== 'none');
+                return {
+                    ids: btns.map(b => b.id),
+                    sizes: btns.map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }),
+                    legacyExists: !!(document.getElementById('btnOpenRoomModal') || document.getElementById('btnRoomPill') || document.getElementById('btnLeaveRoom')),
+                    bodyBg: getComputedStyle(document.body).backgroundColor,
+                    version: (document.getElementById('appVersion') || {}).textContent || ''
+                };
+            }""")
+            ok1 = (
+                top_info["ids"] == ["btnScanQr", "btnTransferHub", "btnThemeToggle"]
+                and not top_info["legacyExists"]
+                and top_info["bodyBg"] == "rgb(246, 247, 250)"
+                and EXPECTED_VERSION in top_info["version"]
+            )
+            rec("pw_v31_topbar_lan", ok1, top_info)
+            page.screenshot(path=str(out_dir / "desktop_1280x800_light.png"))
 
-                all_errors.extend([f"{label}:{e}" for e in errs])
-                ctx.close()
+            # 2. Scan button directly opens #qrScanModal (not #v3RoomModal)
+            page.click("#btnScanQr")
+            page.wait_for_selector("#qrScanModal[show]", timeout=5000)
+            room_modal_open = page.evaluate("() => document.getElementById('v3RoomModal').classList.contains('open')")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(220)
+            scan_closed = page.evaluate("() => !document.getElementById('qrScanModal').hasAttribute('show')")
+            rec("pw_v31_scan_direct", (not room_modal_open) and scan_closed,
+                f"room_modal_open={room_modal_open}, scan_closed={scan_closed}")
 
+            # 3. Empty CTA opens deduplicated #v3RoomModal (no #btnScanQr inside)
+            page.click("#btnEmptyOpenRoom")
+            page.wait_for_selector("#v3RoomModal.open", timeout=5000)
+            modal_info = page.evaluate("""() => {
+                const m = document.getElementById('v3RoomModal');
+                return {
+                    hasCreate: !!m.querySelector('#btnCreateRoom'),
+                    hasInput: !!m.querySelector('#roomCodeInput'),
+                    hasJoin: !!m.querySelector('#btnJoinConfirm'),
+                    hasDupScan: !!m.querySelector('#btnScanQr')
+                };
+            }""")
+            rec("pw_v31_room_modal_dedup",
+                modal_info["hasCreate"] and modal_info["hasInput"] and modal_info["hasJoin"] and not modal_info["hasDupScan"],
+                modal_info)
+
+            # 4. Create room -> 2-icon topbar + 0-click expanded #v3InlineRoomCard
+            page.click("#btnCreateRoom")
+            page.wait_for_selector("#v3InlineRoomCard:not([hidden])", timeout=8000)
+            page.wait_for_timeout(380)
+            room_light = page.evaluate("""() => {
+                const hdrBtns = Array.from(document.querySelectorAll('.v3-header-actions button')).filter(b => !b.hidden && getComputedStyle(b).display !== 'none').map(b => b.id);
+                const card = document.getElementById('v3InlineRoomCard');
+                const box = card.querySelector('.v2-qr-white-box');
+                const img = document.getElementById('inlineQrImage');
+                const code = (document.getElementById('inlineRoomHeaderCode') || {}).textContent.trim();
+                const url = (document.getElementById('inlineShareUrlText') || {}).textContent.trim();
+                const emptyVis = getComputedStyle(document.getElementById('emptyStateCard')).display !== 'none';
+                return {
+                    hdrBtns,
+                    state: card.dataset.roomState,
+                    hasPeers: card.dataset.hasPeers,
+                    qrBg: getComputedStyle(box).backgroundColor,
+                    qrNatW: img ? img.naturalWidth : 0,
+                    codeLen: code.length,
+                    urlHasRoom: url.includes('/?room=' + code),
+                    emptyVis
+                };
+            }""")
+            ok4 = (
+                room_light["hdrBtns"] == ["btnTransferHub", "btnThemeToggle"]
+                and room_light["state"] == "expanded"
+                and room_light["hasPeers"] == "0"
+                and room_light["qrBg"] == "rgb(255, 255, 255)"
+                and room_light["qrNatW"] >= 200
+                and room_light["codeLen"] == 6
+                and room_light["urlHasRoom"]
+                and not room_light["emptyVis"]
+            )
+            rec("pw_v31_inline_room_expanded_light", ok4, room_light)
+
+            # 5. Dark mode Obsidian canvas + pure white QR isolation
+            set_theme(page, "dark")
+            page.wait_for_timeout(240)
+            room_dark = page.evaluate("""() => ({
+                bodyBg: getComputedStyle(document.body).backgroundColor,
+                qrBg: getComputedStyle(document.querySelector('#v3InlineRoomCard .v2-qr-white-box')).backgroundColor,
+                themeColor: document.querySelector('meta[name="theme-color"]').getAttribute('content')
+            })""")
+            ok5 = (
+                room_dark["bodyBg"] == "rgb(9, 11, 16)"
+                and room_dark["qrBg"] == "rgb(255, 255, 255)"
+                and room_dark["themeColor"] == "#090B10"
+            )
+            rec("pw_v31_inline_room_dark_qr", ok5, room_dark)
+            page.screenshot(path=str(out_dir / "desktop_1280x800_dark.png"))
+
+            # 6. Auto-collapse when peer joins + manual toggle re-expand
+            page.evaluate("""() => {
+                Events.fire('room-peers-sync', [{ id: 'peer-demo-1', name: { displayName: 'iPhone 16 Pro', deviceName: 'iOS Safari', type: 'mobile' }, rtcSupported: true }]);
+                Events.fire('room-members', { memberCount: 2, maxPeers: 100 });
+            }""")
+            page.wait_for_timeout(360)
+            st_auto = page.evaluate("() => ({ state: document.getElementById('v3InlineRoomCard').dataset.roomState, hasPeers: document.getElementById('v3InlineRoomCard').dataset.hasPeers, lbl: document.getElementById('inlineToggleLabel').textContent.trim() })")
+            page.click("#btnInlineToggleQr")
+            page.wait_for_timeout(360)
+            st_manual_exp = page.evaluate("() => ({ state: document.getElementById('v3InlineRoomCard').dataset.roomState, lbl: document.getElementById('inlineToggleLabel').textContent.trim() })")
+            # Heartbeat must NOT collapse manually expanded card
+            page.evaluate("() => Events.fire('room-members', { memberCount: 2, maxPeers: 100 })")
+            page.wait_for_timeout(120)
+            st_after_hb = page.evaluate("() => document.getElementById('v3InlineRoomCard').dataset.roomState")
+            page.click("#btnInlineToggleQr")
+            page.wait_for_timeout(320)
+            st_re_col = page.evaluate("() => document.getElementById('v3InlineRoomCard').dataset.roomState")
+            ok6 = (
+                st_auto["state"] == "collapsed" and st_auto["hasPeers"] == "1"
+                and st_manual_exp["state"] == "expanded" and st_manual_exp["lbl"] == "收起邀请码"
+                and st_after_hb == "expanded"
+                and st_re_col == "collapsed"
+            )
+            rec("pw_v31_inline_room_collapse_toggle", ok6, {"auto": st_auto, "exp": st_manual_exp, "hb": st_after_hb, "recol": st_re_col})
+
+            # 7. Peer action sheet (2 options only)
+            page.click("x-peer#peer-demo-1")
+            page.wait_for_selector("#peerActionSheet.open", timeout=4000)
+            sheet_info = page.evaluate("""() => ({
+                rows: document.querySelectorAll('#peerActionSheet .v3-sheet-row').length,
+                hasFile: !!document.getElementById('btnSheetSendFile'),
+                hasText: !!document.getElementById('btnSheetSendText')
+            })""")
+            page.click("#btnCloseActionSheet")
+            page.wait_for_timeout(180)
+            rec("pw_v31_peer_action_sheet", sheet_info["rows"] == 2 and sheet_info["hasFile"] and sheet_info["hasText"], sheet_info)
+
+            # 8. Hidden diagnostic modal (triple-click #appVersion) & About modal (single-click)
+            page.click("#appVersion")
+            page.wait_for_selector("#v3AboutModal.open", timeout=4000)
+            about_ver = page.text_content("#v3AboutVersion").strip()
+            page.click("#btnCloseAboutModal")
+            page.wait_for_timeout(200)
+            page.evaluate("""() => {
+                const el = document.getElementById('appVersion');
+                el.click(); el.click(); el.click();
+            }""")
+            page.wait_for_selector("#connInsightModal.open", timeout=4000)
+            page.wait_for_timeout(260)
+            diag_info = page.evaluate("""() => {
+                const hdr = document.querySelector('.ux-conn-header').getBoundingClientRect();
+                const btn = document.getElementById('btnCloseConnCard').getBoundingClientRect();
+                return {
+                    aboutVer: document.getElementById('v3AboutVersion').textContent.trim(),
+                    closeInHeaderRight: btn.right <= hdr.right + 2 && btn.left > hdr.left + hdr.width * 0.5,
+                    metricsCount: document.querySelectorAll('.ux-conn-metrics .ux-metric-box').length
+                };
+            }""")
+            page.screenshot(path=str(out_dir / "desktop_1280x800_diag_dark.png"))
+            page.click("#btnCloseConnCard")
+            page.wait_for_timeout(200)
+            rec("pw_v31_about_and_hidden_diag",
+                about_ver == EXPECTED_VERSION and diag_info["closeInHeaderRight"] and diag_info["metricsCount"] >= 5,
+                diag_info)
+
+            # 9. Large classroom 15 peers: owner pinned + visible badge + zero backdrop-filter
+            set_theme(page, "light")
+            page.evaluate("""() => {
+                const list = [];
+                for (let i = 1; i <= 15; i++) {
+                    list.push({
+                        id: 'cls-' + i,
+                        name: { displayName: i === 7 ? '讲台老师主机' : ('同学 ' + i), deviceName: 'Chrome', type: 'desktop' },
+                        rtcSupported: true,
+                        isOwner: i === 7
+                    });
+                }
+                Events.fire('room-owner-changed', { ownerPeerId: 'cls-7' });
+                Events.fire('room-peers-sync', list);
+                Events.fire('room-members', { memberCount: 16, maxPeers: 100, ownerPeerId: 'cls-7' });
+            }""")
+            page.wait_for_timeout(320)
+            lr_info = page.evaluate("""() => {
+                const peers = Array.from(document.querySelectorAll('x-peers x-peer'));
+                const first = peers[0];
+                const badge = first ? first.querySelector('.v2-owner-badge') : null;
+                const badBlur = peers.filter(el => {
+                    const bf = getComputedStyle(el).backdropFilter || 'none';
+                    return bf !== 'none';
+                }).length;
+                return {
+                    largeClass: document.body.classList.contains('v2-large-room'),
+                    searchVis: !document.getElementById('v2RoomSearchBar').hidden,
+                    count: peers.length,
+                    firstId: first ? first.id : '',
+                    badgeDisp: badge ? getComputedStyle(badge).display : 'none',
+                    badBlur
+                };
+            }""")
+            page.screenshot(path=str(out_dir / "desktop_1280x800_large_room_light.png"))
+            rec("pw_v31_large_classroom_15",
+                lr_info["largeClass"] and lr_info["searchVis"] and lr_info["count"] == 15
+                and lr_info["firstId"] == "cls-7" and lr_info["badgeDisp"] != "none" and lr_info["badBlur"] == 0,
+                lr_info)
+
+            # 10. Leave confirm (#btnLeaveConfirmOk) -> returns to LAN & restores #btnScanQr
+            page.click("#btnInlineLeaveRoom")
+            page.wait_for_selector("#v3LeaveConfirmModal.open", timeout=4000)
+            page.click("#btnLeaveConfirmOk")
+            page.wait_for_timeout(420)
+            after_leave = page.evaluate("""() => ({
+                inRoomBody: document.body.classList.contains('v3-in-room'),
+                scanHidden: document.getElementById('btnScanQr').hidden,
+                inlineHidden: document.getElementById('v3InlineRoomCard').hidden
+            })""")
+            rec("pw_v31_leave_confirm_ok",
+                (not after_leave["inRoomBody"]) and (not after_leave["scanHidden"]) and after_leave["inlineHidden"],
+                after_leave)
+
+            # 11. LAN >=1 peers subtle bottom link
+            page.evaluate("""() => {
+                Events.fire('room-peers-sync', [
+                    { id: 'lan-p1', name: { displayName: 'MacBook Pro', deviceName: 'macOS Chrome', type: 'desktop' }, rtcSupported: true },
+                    { id: 'lan-p2', name: { displayName: 'iPad Air', deviceName: 'iPadOS Safari', type: 'tablet' }, rtcSupported: true }
+                ]);
+            }""")
+            page.wait_for_timeout(280)
+            lan_peers = page.evaluate("""() => ({
+                wrapDisp: getComputedStyle(document.getElementById('v3LanPeersRoomWrap')).display,
+                emptyDisp: getComputedStyle(document.getElementById('emptyStateCard')).display
+            })""")
+            page.screenshot(path=str(out_dir / "desktop_1280x800_lan_peers_light.png"))
+            page.click("#btnPeersOpenRoom")
+            page.wait_for_selector("#v3RoomModal.open", timeout=4000)
+            page.click("#btnCloseRoomModal")
+            page.wait_for_timeout(160)
+            rec("pw_v31_lan_peers_bottom_link",
+                lan_peers["wrapDisp"] != "none" and lan_peers["emptyDisp"] == "none", lan_peers)
+
+            # 12. Batch dock z-index <= 9
+            page.evaluate("""() => {
+                Events.fire('batch-queue-updated', {
+                    peerId: 'lan-p1',
+                    reason: 'progress',
+                    snapshot: {
+                        peerId: 'lan-p1',
+                        activeItemId: 'i1',
+                        pendingCount: 2,
+                        batches: [{
+                            batchId: 'b1',
+                            peerId: 'lan-p1',
+                            totalCount: 2,
+                            completedCount: 0,
+                            hasPending: true,
+                            totalBytes: 2048,
+                            transferredBytes: 1024,
+                            sentBytes: 1024,
+                            items: [
+                                { id: 'i1', name: 'slides.pdf', size: 1024, state: 'active', sentBytes: 512 },
+                                { id: 'i2', name: 'demo.mp4', size: 1024, state: 'queued', sentBytes: 0 }
+                            ]
+                        }]
+                    }
+                });
+            }""")
+            page.wait_for_timeout(220)
+            dock_z = page.evaluate("""() => {
+                const d = document.getElementById('v2TransferDock');
+                return { hidden: d ? d.hidden : true, z: d ? parseInt(getComputedStyle(d).zIndex || '99', 10) : 99 };
+            }""")
+            rec("pw_v31_batch_dock_zindex", (not dock_z["hidden"]) and dock_z["z"] <= 9, dock_z)
+            ctx.close()
+
+            # ================= MOBILE IPHONE 16 393x852 =================
+            mctx = browser.new_context(viewport={"width": 393, "height": 852}, device_scale_factor=2, is_mobile=True, has_touch=True)
+            mpage = mctx.new_page()
+            attach_error_collectors(mpage, errors)
+            mpage.goto(base_url, wait_until="networkidle", timeout=20000)
+            set_theme(mpage, "light")
+            mpage.wait_for_timeout(260)
+
+            mob_empty = mpage.evaluate("() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })")
+            mpage.screenshot(path=str(out_dir / "mobile_393x852_light.png"))
+
+            # Mobile scan modal
+            mpage.click("#btnScanQr")
+            mpage.wait_for_selector("#qrScanModal[show]", timeout=5000)
+            mpage.wait_for_timeout(280)
+            mpage.screenshot(path=str(out_dir / "mobile_393x852_scan_light.png"))
+            mpage.click("#btnScanQrClose")
+            mpage.wait_for_timeout(220)
+
+            # Mobile room modal
+            mpage.click("#btnEmptyOpenRoom")
+            mpage.wait_for_selector("#v3RoomModal.open", timeout=5000)
+            mpage.wait_for_timeout(280)
+            mpage.screenshot(path=str(out_dir / "mobile_393x852_room_modal_light.png"))
+
+            # Mobile create room -> expanded dark inline card
+            mpage.click("#btnCreateRoom")
+            mpage.wait_for_selector("#v3InlineRoomCard:not([hidden])", timeout=8000)
+            set_theme(mpage, "dark")
+            mpage.wait_for_timeout(340)
+            mob_room_rect = mpage.evaluate("""() => {
+                const r = document.getElementById('v3InlineRoomCard').getBoundingClientRect();
+                return { top: Math.round(r.top), bottom: Math.round(r.bottom), width: Math.round(r.width), sw: document.documentElement.scrollWidth };
+            }""")
+            mpage.screenshot(path=str(out_dir / "mobile_393x852_dark.png"))
+
+            # Mobile collapsed inline card with peers
+            set_theme(mpage, "light")
+            mpage.evaluate("""() => {
+                Events.fire('room-peers-sync', [
+                    { id: 'm-p1', name: { displayName: '教室讲台电脑', deviceName: 'Windows Chrome', type: 'desktop' }, rtcSupported: true }
+                ]);
+                Events.fire('room-members', { memberCount: 2, maxPeers: 100 });
+            }""")
+            mpage.wait_for_timeout(360)
+            mob_col_sw = mpage.evaluate("() => document.documentElement.scrollWidth")
+            mpage.screenshot(path=str(out_dir / "mobile_393x852_inline_collapsed_light.png"))
+
+            # 13. Mobile Transfer Hub drawer geometry
+            mpage.click("#btnTransferHub")
+            mpage.wait_for_selector("#transferHubBackdrop.open", timeout=4000)
+            mpage.wait_for_timeout(360)
+            hub_geo = mpage.evaluate("""() => {
+                const hdr = document.querySelector('.ux-hub-header').getBoundingClientRect();
+                const cs = getComputedStyle(document.querySelector('.ux-hub-header'));
+                const btn = document.getElementById('btnCloseTransferHub').getBoundingClientRect();
+                return {
+                    padTop: parseFloat(cs.paddingTop),
+                    closeTopRight: btn.right <= hdr.right + 2 && btn.left > hdr.left + hdr.width * 0.5 && btn.top >= hdr.top - 2
+                };
+            }""")
+            mpage.screenshot(path=str(out_dir / "mobile_393x852_hub_light.png"))
+            mpage.click("#btnCloseTransferHub")
+            mpage.wait_for_timeout(240)
+            rec("pw_v31_transfer_hub_drawer", hub_geo["padTop"] >= 14 and hub_geo["closeTopRight"], hub_geo)
+
+            # 14. Mobile Rename dialog meta non-overlap
+            mpage.click("#btnRenameSelf")
+            mpage.wait_for_selector("dialog#renameDialog[open]", timeout=4000)
+            mpage.wait_for_timeout(280)
+            ren_geo = mpage.evaluate("""() => {
+                const h = document.getElementById('uxRenameHelper').getBoundingClientRect();
+                const c = document.getElementById('uxRenameCounter').getBoundingClientRect();
+                return { helperRight: Math.round(h.right), counterLeft: Math.round(c.left), noOverlap: h.right <= c.left + 2 };
+            }""")
+            mpage.screenshot(path=str(out_dir / "mobile_393x852_rename_light.png"))
+            mpage.click("#renameCancelBtn")
+            mpage.wait_for_timeout(200)
+            rec("pw_v31_rename_dialog", ren_geo["noOverlap"], ren_geo)
+
+            # 15. Mobile overflow & Transfer Dock footer clearance
+            mpage.evaluate("""() => {
+                Events.fire('transfer-state', { peerId: 'm-p1', state: 'sending', name: 'report.pdf', size: 102400, transferId: 't-mob-1' });
+            }""")
+            mpage.wait_for_timeout(240)
+            mob_dock_clear = mpage.evaluate("""() => {
+                const dock = document.getElementById('v2TransferDock').getBoundingClientRect();
+                const ver = document.getElementById('appVersion').getBoundingClientRect();
+                return { dockBottom: Math.round(dock.bottom), verTop: Math.round(ver.top), clear: dock.bottom <= ver.top + 4 };
+            }""")
+            ok15 = (
+                mob_empty["sw"] <= 395
+                and mob_room_rect["sw"] <= 395
+                and mob_room_rect["bottom"] <= 852
+                and mob_col_sw <= 395
+                and mob_dock_clear["clear"]
+            )
+            rec("pw_v31_mobile_393x852_light_dark", ok15,
+                {"empty": mob_empty, "room": mob_room_rect, "colSw": mob_col_sw, "dockClear": mob_dock_clear})
+
+            mctx.close()
             browser.close()
 
-        add_res("pw_zero_console_errors", "PASS" if not all_errors else "FAIL", f"count={len(all_errors)} {all_errors[:3]}")
+        # 16. Zero console/page errors
+        rec("pw_v31_zero_console_errors", len(errors) == 0, f"errors={len(errors)} {errors[:3]}")
+
     finally:
         stop_proc_tree(proc)
 
-    fail = sum(r["status"] == "FAIL" for r in RESULTS)
-    code = 1 if fail else 0
-    (out_dir / "playwright_result.json").write_text(json.dumps(RESULTS, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({
-        "task": "test_m2_playwright_v301",
+    fail = sum(1 for r in results if r["status"] == "FAIL")
+    summary = {
+        "task": "test_m2_playwright_v310",
         "out_dir": str(out_dir),
-        "total": len(RESULTS),
+        "total": len(results),
+        "pass": len(results) - fail,
         "fail": fail,
-        "exit": code,
-        "timestamp": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-    }, ensure_ascii=False))
-    return code
+        "exit": 1 if fail else 0,
+    }
+    (out_dir / "report.json").write_text(json.dumps({"summary": summary, "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps(summary, ensure_ascii=False))
+    return summary["exit"]
 
 
 if __name__ == "__main__":

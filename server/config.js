@@ -47,7 +47,7 @@ module.exports = {
     hmacSecret: process.env.HMAC_SECRET || 'dev-hmac-secret-change-me',
     turnSecret: process.env.TURN_SECRET || 'dev-turn-secret-change-me',
     metricsToken: process.env.METRICS_TOKEN || 'dev-metrics-token',
-    version: process.env.APP_VERSION || 'v3.0.1',
+    version: process.env.APP_VERSION || 'v3.1.0',
 
     // TURN 传输层策略（Phase 2B）：默认 tls-first（保留 STUN 直连，中继优先 turns:5349），
     // 可经 TURN_TRANSPORT_POLICY=all|tls-first|tcp-only|udp-only 热切换

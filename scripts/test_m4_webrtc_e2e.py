@@ -3,9 +3,9 @@
 
 覆盖 6 项硬核真机级端到端验证（0 console.error / 0 pageerror）：
   0. 静态验证 ui.js 保留桌面 showSaveFilePicker >=64MiB 直存分支（测试接收上下文显式隔离无头 AbortError）
-  1. 跨网房间创建 (#btnOpenRoomModal -> #v3RoomModal -> #btnCreateRoom) + /api/room-status 200 + 纯白 QR + 房内 100% 隐藏创建/加入/扫码 + URL ?room= 剥离
+  1. 跨网房间创建 (#btnEmptyOpenRoom -> #v3RoomModal -> #btnCreateRoom) + /api/room-status 200 + 纯白 QR + 房内 100% 隐藏创建/加入/扫码 + URL ?room= 剥离
   2. 3 文件批量队列 + 跳过第 2 项 + 双文件 SHA-256 逐字节一致 + #v2TransferDock z-index<=9 + 自动下载连续出队校验
-  3. 72 MiB OPFS Worker 流式落盘 + 页面重载跨刷新断点续传 (#btnOpenRoomModal -> #rejoinBanner -> #rejoinRoomBtn) + SHA-256 一致
+  3. 72 MiB OPFS Worker 流式落盘 + 页面重载跨刷新断点续传 (#btnEmptyOpenRoom -> #rejoinBanner -> #rejoinRoomBtn) + SHA-256 一致
   4. 72 MiB 高速传输期间 96 KB 并发文字送达延迟 < 1000 ms
   5. 传输记录抽屉 (#btnTransferHub) 点击「清理缓存」(#btnHubReleaseOpfs) 彻底清空 OPFS 临时文件
   6. 3 浏览器真实 WebRTC 长按多选群发（模拟 PointerEvents 长按首卡 -> 勾选第 2 卡 -> 群发文件 & 群发文字，双接收端 SHA-256 100% 一致）
@@ -25,7 +25,7 @@ import time
 import urllib.request
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED_VERSION = "v3.0.1"
+EXPECTED_VERSION = "v3.1.0"
 NOWIN = 0x08000000 if os.name == "nt" else 0
 RESULTS = []
 
@@ -255,19 +255,19 @@ def main():
 
             # Case 1: 创建房间 + 纯白 QR + /api/room-status + URL ?room= 自动剥离
             page_a.goto(f"{base_url}/", wait_until="networkidle", timeout=20000)
-            page_a.wait_for_selector("#btnOpenRoomModal", timeout=10000)
-            page_a.click("#btnOpenRoomModal")
+            page_a.wait_for_selector("#btnEmptyOpenRoom", timeout=10000)
+            page_a.click("#btnEmptyOpenRoom")
             page_a.wait_for_selector("#v3RoomModal.open", timeout=5000)
             page_a.click("#btnCreateRoom")
-            page_a.wait_for_selector("#btnRoomPill:not([hidden])", timeout=10000)
+            page_a.wait_for_selector("#v3InlineRoomCard:not([hidden])", timeout=10000)
 
-            code = page_a.locator("#roomCodeValue").inner_text().strip()
+            code = page_a.locator("#inlineRoomHeaderCode").inner_text().strip()
             st_rs, rs_json = http_get_json(f"{base_url}/api/room-status?code={code}")
 
-            page_a.click("#btnRoomPill")
-            page_a.wait_for_selector("#qrDialog[show]", timeout=5000)
-            qr_bg = page_a.evaluate("() => getComputedStyle(document.querySelector('#qrDialog .v2-qr-white-box')).backgroundColor")
-            page_a.click("#btnCloseQrDialog")
+            page_a.wait_for_selector("#v3InlineRoomCard:not([hidden]) .v2-qr-white-box", timeout=10000)
+            page_a.wait_for_selector("#v3InlineRoomCard:not([hidden])", timeout=5000)
+            qr_bg = page_a.evaluate("() => getComputedStyle(document.querySelector('#v3InlineRoomCard .v2-qr-white-box')).backgroundColor")
+            pass  # v3.1.0 QR is inline, no modal to close
             page_a.wait_for_timeout(150)
 
             page_b.goto(f"{base_url}/?room={code}", wait_until="networkidle", timeout=20000)
@@ -350,8 +350,8 @@ def main():
 
             # 中途强制刷新 page_b 模拟杀进程/刷新中断
             page_b.reload(wait_until="networkidle", timeout=20000)
-            page_b.wait_for_selector("#btnOpenRoomModal", timeout=10000)
-            page_b.click("#btnOpenRoomModal")
+            page_b.wait_for_selector("#btnPeersOpenRoom:visible, #btnEmptyOpenRoom:visible", timeout=10000)
+            page_b.locator("#btnPeersOpenRoom:visible, #btnEmptyOpenRoom:visible").first.click()
             page_b.wait_for_selector("#v3RoomModal.open", timeout=5000)
             page_b.wait_for_selector("#rejoinBanner:not([hidden])", timeout=10000)
             page_b.click("#rejoinRoomBtn")

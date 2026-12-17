@@ -1,16 +1,37 @@
-node_modules/
-server/node_modules/
+node_modules
+.DS_Store
+fqdn.env
+/docker/certs
 server/data/
-.env
-.env.*
-*.key
-*.pem
+
 __pycache__/
 *.pyc
-docs_archive/
-evidence/
 deliverables/
-out/
-*.log
-.DS_Store
-Thumbs.db
+work/phone-test-*.log
+work/shots/
+work/infra_review/
+.ais/user_instructions.jsonl
+evidence/
+
+
+# >>> P12-SECURITY-AND-CLEANLINESS >>>
+# 凭据、SSH 私钥与运行环境变量（严禁入库）
+sshkey/
+*.key
+*.pem
+*id_ed25519*
+*id_rsa*
+.env
+.env.*
+deploy/env
+deploy/configs/*.env
+!deploy/configs/*.example
+# 构建缓存、依赖与本地临时日志
+__pycache__/
+*.py[cod]
+server/node_modules/
+.p12_logs/
+*.bak-*
+# 历史课程大体积二进制终态归档（保留磁盘目录，不纳入 Git 源码追踪）
+docs_archive/
+# <<< P12-SECURITY-AND-CLEANLINESS <<<

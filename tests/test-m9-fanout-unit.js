@@ -197,9 +197,9 @@ function runTests() {
         const fanoutUi = fs.readFileSync(path.join(ROOT, 'client/scripts/ux-fanout.js'), 'utf8');
         const cfg = fs.readFileSync(path.join(ROOT, 'server/config.js'), 'utf8');
 
-        assert.ok(cfg.includes("'v3.0.1'"), 'server/config.js must be v3.0.0');
-        assert.ok(html.includes('v3.0.1'), 'client/index.html must be v3.0.0');
-        assert.ok(sw.includes("CACHE_NAME = 'suishouchuan-v3.0.1'"), 'SW CACHE_NAME must be suishouchuan-v3.0.0');
+        assert.ok(cfg.includes("'v3.1.0'"), 'server/config.js must be v3.0.0');
+        assert.ok(html.includes('v3.1.0'), 'client/index.html must be v3.0.0');
+        assert.ok(sw.includes("CACHE_NAME = 'suishouchuan-v3.1.0'"), 'SW CACHE_NAME must be suishouchuan-v3.1.0');
 
         assert.ok(html.includes('<x-peers class="center"></x-peers>\n        <x-no-peers') ||
             html.includes('<x-peers class="center"></x-peers>\r\n        <x-no-peers') ||
